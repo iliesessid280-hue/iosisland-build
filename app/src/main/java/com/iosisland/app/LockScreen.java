@@ -230,17 +230,23 @@ public class LockScreen {
         dtp.setMargins(0, 0, 0, 0);
         top.addView(date, dtp);
 
-        TextClock clock = new TextClock(ctx);
+        final TextClock clock = new TextClock(ctx);
         clock.setFormat24Hour("HH:mm");
         clock.setFormat12Hour("h:mm");
         clock.setTextSize(112);
-        clock.setTextColor(0xF2FFFFFF);
-        clock.setTypeface(Typeface.create("sans-serif-black", Typeface.NORMAL));
+        applyClockStyle(clock);
         clock.setLetterSpacing(-0.03f);
         clock.setGravity(Gravity.CENTER);
         clock.setIncludeFontPadding(false);
         clock.setShadowLayer(12, 0, 3, 0x33000000);
         top.addView(clock, new LinearLayout.LayoutParams(-1, -2));
+        clock.setOnLongClickListener(new View.OnLongClickListener() {
+            public boolean onLongClick(View v) {
+                clock.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                showClockEditor(clock);
+                return true;
+            }
+        });
 
         noticeBox = new LinearLayout(ctx);
         noticeBox.setOrientation(LinearLayout.VERTICAL);
@@ -503,5 +509,102 @@ public class LockScreen {
             r.set(1f * d, 10f * d, 19f * d, 23f * d);
             c.drawRoundRect(r, 3.5f * d, 3.5f * d, fill);
         }
+    }
+
+    // ------------------------------------------------------------ تخصيص الساعة (ضغط مطوّل على الساعة)
+
+    private static final int[] CLOCK_COLORS = {0xF2FFFFFF, 0xFFFF8FA3, 0xFFFFB066, 0xFFFFE066,
+            0xFF8BE28B, 0xFF7BE0E0, 0xFF7FB2FF, 0xFFC9A0FF};
+    private static final String[] CLOCK_FONTS = {"sans-serif-black", "sans-serif-medium", "sans-serif-light"};
+    private static final String[] CLOCK_FONT_NAMES = {"ثقيل", "عادي", "خفيف"};
+
+    private void applyClockStyle(TextClock clock) {
+        int color = Util.prefs(ctx).getInt("clockColor", 0xF2FFFFFF);
+        int font = Util.prefs(ctx).getInt("clockFont", 0);
+        if (font < 0 || font >= CLOCK_FONTS.length) font = 0;
+        clock.setTextColor(color);
+        clock.setTypeface(Typeface.create(CLOCK_FONTS[font], Typeface.NORMAL));
+    }
+
+    private void showClockEditor(final TextClock clock) {
+        if (content == null) return;
+        final LinearLayout panel = new LinearLayout(ctx);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(NoteCard.glass(ctx, 26, 0xCC1C1C1E));
+        panel.setPadding(dp(16), dp(14), dp(16), dp(14));
+        panel.setClickable(true);
+
+        TextView title = new TextView(ctx);
+        title.setText("الخط واللون");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(16);
+        title.setGravity(Gravity.CENTER);
+        panel.addView(title, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout fonts = new LinearLayout(ctx);
+        fonts.setGravity(Gravity.CENTER);
+        for (int i = 0; i < CLOCK_FONTS.length; i++) {
+            final int idx = i;
+            TextView b = new TextView(ctx);
+            b.setText(CLOCK_FONT_NAMES[i]);
+            b.setTextColor(Color.WHITE);
+            b.setTextSize(15);
+            b.setTypeface(Typeface.create(CLOCK_FONTS[i], Typeface.NORMAL));
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(dp(18), dp(8), dp(18), dp(8));
+            b.setBackground(NoteCard.glass(ctx, 16, 0x33FFFFFF));
+            b.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    Util.prefs(ctx).edit().putInt("clockFont", idx).apply();
+                    applyClockStyle(clock);
+                }
+            });
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
+            bp.setMargins(dp(5), dp(10), dp(5), dp(6));
+            fonts.addView(b, bp);
+        }
+        panel.addView(fonts, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout colors = new LinearLayout(ctx);
+        colors.setGravity(Gravity.CENTER);
+        for (int i = 0; i < CLOCK_COLORS.length; i++) {
+            final int col = CLOCK_COLORS[i];
+            View d = new View(ctx);
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(col);
+            g.setStroke(dp(2), 0x66FFFFFF);
+            d.setBackground(g);
+            d.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    Util.prefs(ctx).edit().putInt("clockColor", col).apply();
+                    applyClockStyle(clock);
+                }
+            });
+            LinearLayout.LayoutParams dpp = new LinearLayout.LayoutParams(dp(30), dp(30));
+            dpp.setMargins(dp(5), dp(8), dp(5), dp(8));
+            colors.addView(d, dpp);
+        }
+        panel.addView(colors, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView ok = new TextView(ctx);
+        ok.setText("تم");
+        ok.setTextColor(0xFF0A84FF);
+        ok.setTextSize(17);
+        ok.setGravity(Gravity.CENTER);
+        ok.setPadding(0, dp(8), 0, dp(2));
+        ok.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                content.removeView(panel);
+            }
+        });
+        panel.addView(ok, new LinearLayout.LayoutParams(-1, -2));
+
+        FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        pp.setMargins(dp(16), 0, dp(16), dp(40));
+        content.addView(panel, pp);
+        panel.setAlpha(0f);
+        panel.setTranslationY(dp(40));
+        panel.animate().alpha(1f).translationY(0).setDuration(220).start();
     }
 }
