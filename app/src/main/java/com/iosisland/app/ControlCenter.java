@@ -90,27 +90,32 @@ public class ControlCenter {
 
         WindowManager.LayoutParams l = new WindowManager.LayoutParams(-1, -1,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, FLAGS, PixelFormat.TRANSLUCENT);
-        try {
-            l.flags |= 0x00000004; // FLAG_BLUR_BEHIND
-            WindowManager.LayoutParams.class.getMethod("setBlurBehindRadius", int.class).invoke(l, 60);
-        } catch (Throwable t) { }
         Util.cutout(l);
-        wm.addView(root, l);
-        refresh();
 
-        // الخلفية المموّهة تظهر تدريجياً (إظهار شفافية فقط: رخيص على المعالجات الضعيفة)
-        if (blur != null) {
-            blur.setAlpha(0f);
-            blur.animate().alpha(1f).setDuration(320).start();
-        }
-
+        // مهم: الحالة الابتدائية تُضبط قبل إضافة النافذة، وإلا يظهر إطار كامل ثم يختفي (وميض).
+        // وأزلنا FLAG_BLUR_BEHIND: كان التمويه الحقيقي يبقى بكامل قوته حتى لحظة الإزالة ثم يختفي فجأة.
+        root.setAlpha(0f);
+        if (blur != null) blur.setAlpha(1f);
         panel.setTranslationY(-dp(500));
-        panel.animate().translationY(0).setDuration(450)
-                .setInterpolator(new DecelerateInterpolator(1.6f)).start();
         for (int i = 0; i < panel.getChildCount(); i++) {
             View c = panel.getChildAt(i);
             c.setScaleX(0.9f);
             c.setScaleY(0.9f);
+        }
+        try {
+            wm.addView(root, l);
+        } catch (Throwable t) {
+            open = false;
+            Util.saveError(ctx, "CC.add", t);
+            return;
+        }
+        refresh();
+
+        root.animate().alpha(1f).setDuration(220).start();
+        panel.animate().translationY(0).setDuration(450)
+                .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        for (int i = 0; i < panel.getChildCount(); i++) {
+            View c = panel.getChildAt(i);
             c.animate().scaleX(1f).scaleY(1f).setStartDelay(i * 60).setDuration(380).start();
         }
     }

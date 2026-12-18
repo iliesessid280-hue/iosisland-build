@@ -195,6 +195,10 @@ public class NoticeCenter {
         WindowManager.LayoutParams l = new WindowManager.LayoutParams(-1, -1,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, FLAGS, PixelFormat.TRANSLUCENT);
         Util.cutout(l);
+        // مهم: نضبط الحالة الابتدائية (شفاف) قبل إضافة النافذة، وإلا يظهر إطار كامل للخلفية ثم يختفي (وميض)
+        content.setTranslationY(-dp(500));
+        content.setAlpha(0f);
+        root.setAlpha(0f);
         try {
             wm.addView(root, l);
         } catch (Throwable t) {
@@ -205,9 +209,6 @@ public class NoticeCenter {
         rebuild();
 
         // الدخول: كل الشاشة تنزل من الأعلى (مثل سحب مركز الإشعارات في iOS)
-        content.setTranslationY(-dp(500));
-        content.setAlpha(0f);
-        root.setAlpha(0f);
         root.animate().alpha(1f).setDuration(220).start();
         content.animate().translationY(0).alpha(1f).setDuration(380)
                 .setInterpolator(new DecelerateInterpolator(1.8f)).start();
