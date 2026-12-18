@@ -321,6 +321,30 @@ public class MainActivity extends Activity {
             public void run() { if (IslandService.instance != null) IslandService.instance.rebuildEdge(); }
         });
         line(g5);
+        final Runnable shApply = new Runnable() {
+            public void run() {
+                if (!ShizukuBridge.libraryPresent() || !ShizukuBridge.granted()) {
+                    ShizukuBridge.request();
+                    Toast.makeText(MainActivity.this, "Shizuku غير جاهز. شغّله وامنح الصلاحية ثم أعد المحاولة.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                ShizukuBridge.apply(MainActivity.this);
+            }
+        };
+        switchRow(g5, INDIGO, Icons.BELL, "حجب لوحة إشعارات النظام (Shizuku)",
+                "يمنع سحب لوحة الإشعارات الأصلية من الأعلى", "shNotif", false, shApply);
+        line(g5);
+        switchRow(g5, BLUE, Icons.TORCH, "حجب الإعدادات السريعة للنظام (Shizuku)",
+                "يمنع لوحة الإعدادات السريعة الأصلية", "shQs", false, shApply);
+        line(g5);
+        row(g5, RED, Icons.CLOSE, "استعادة لوحة النظام الأصلية", "تُلغي الحجب حتى لو كان الخياران مفعّلين", new View.OnClickListener() {
+            public void onClick(View v) {
+                ShizukuBridge.restoreAll(MainActivity.this);
+                Toast.makeText(MainActivity.this, "تمت استعادة لوحة النظام", Toast.LENGTH_SHORT).show();
+                recreate();
+            }
+        });
+        line(g5);
         final TextView[] shSub = new TextView[1];
         shSub[0] = row(g5, PINK, Icons.BOLT, "حالة Shizuku (متقدم)", "", new View.OnClickListener() {
             public void onClick(View v) { shizukuDialog(); }

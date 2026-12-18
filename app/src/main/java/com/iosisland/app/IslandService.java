@@ -129,8 +129,8 @@ public class IslandService extends AccessibilityService {
             IntentFilter sf = new IntentFilter(Intent.ACTION_SCREEN_OFF);
             sf.addAction(Intent.ACTION_USER_PRESENT);
             registerReceiver(screenReceiver, sf);
-            if (Util.prefs(this).getBoolean("block", true) && ShizukuBridge.granted()) {
-                ShizukuBridge.disableShade();
+            if (ShizukuBridge.granted()) {
+                ShizukuBridge.apply(this);
             }
             // بعد إعادة تشغيل الهاتف
             if (Util.prefs(this).getBoolean("lock", false)

@@ -83,6 +83,59 @@ public class ShizukuBridge {
         }).start();
     }
 
+    /** ينفّذ أمراً ويعيد ناتجه (يُستدعى من خيط خلفي فقط) */
+    private static String exec(String cmd) {
+        try {
+            Process p = newProcess(new String[]{"sh", "-c", cmd + " 2>&1"});
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = r.readLine()) != null) sb.append(line).append('\n');
+            p.waitFor();
+            return sb.toString();
+        } catch (Throwable t) {
+            return "ERR " + t;
+        }
+    }
+
+    private static boolean bad(String out) {
+        String o = out.toLowerCase();
+        return o.contains("unknown") || o.contains("invalid") || o.contains("exception") || o.startsWith("err")
+                || o.contains("usage") || o.contains("error");
+    }
+
+    /** يطبّق الحجب حسب الإعدادات: لوحة الإشعارات و/أو الإعدادات السريعة. كلاهما مغلق = استعادة كل شيء. */
+    public static void apply(Context c) {
+        final boolean n = Util.prefs(c).getBoolean("shNotif", false);
+        final boolean q = Util.prefs(c).getBoolean("shQs", false);
+        if (!libraryPresent()) return;
+        new Thread(new Runnable() {
+            public void run() {
+                String out;
+                if (!n && !q) {
+                    out = exec("cmd statusbar send-disable-flag none");
+                } else {
+                    StringBuilder f = new StringBuilder();
+                    if (n) f.append(" notification-shade");
+                    if (q) f.append(" quick-settings");
+                    out = exec("cmd statusbar send-disable-flag" + f);
+                    if (bad(out)) {
+                        // أنظمة أقدم/مختلفة: الاسم العام يحجب الاثنين معاً
+                        String out2 = exec("cmd statusbar send-disable-flag statusbar-expansion");
+                        out = "(الاسم العام) " + out2;
+                    }
+                }
+                last = out;
+            }
+        }).start();
+    }
+
+    /** يعيد كل شيء كما كان حتى لو كانت إحدى الخدمتين أو كلتاهما مفعّلتين */
+    public static void restoreAll(Context c) {
+        Util.prefs(c).edit().putBoolean("shNotif", false).putBoolean("shQs", false).commit();
+        apply(c);
+    }
+
     public static void disableShade() { run("cmd statusbar send-disable-flag statusbar-expansion"); }
 
     public static void enableShade() { run("cmd statusbar send-disable-flag none"); }
