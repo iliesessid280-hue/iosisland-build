@@ -119,8 +119,8 @@ public class ControlCenter {
         if (!open) return;
         open = false;
         final View v = root;
-        panel.animate().translationY(-dp(500)).setDuration(300).start();
-        v.animate().alpha(0f).setDuration(280).withEndAction(new Runnable() {
+        panel.animate().translationY(-dp(500)).setDuration(220).start();
+        v.animate().alpha(0f).setDuration(170).withEndAction(new Runnable() {
             public void run() {
                 try { wm.removeView(v); } catch (Exception e) { }
             }
