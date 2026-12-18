@@ -1,0 +1,27 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.iosisland.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.iosisland.app'
+        minSdk 26
+        targetSdk 28
+        versionCode 90
+        versionName '0.9.1'
+    }
+
+    buildTypes {
+        release { minifyEnabled false }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint { abortOnError false; checkReleaseBuilds false }
+}

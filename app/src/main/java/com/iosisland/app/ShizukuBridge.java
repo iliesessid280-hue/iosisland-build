@@ -1,0 +1,98 @@
+package com.iosisland.app;
+
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.drawable.AdaptiveIconDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.view.View;
+import android.view.animation.Interpolator;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+
+/**
+ * جسر Shizuku بالانعكاس (Reflection): يُترجم دائماً بدون المكتبة،
+ * ويعمل فعلياً عند إضافة مكتبة rikka.shizuku (api + provider) إلى المشروع. انظر shizuku-extra/README.txt
+ */
+public class ShizukuBridge {
+
+    private static final int REQ = 7001;
+    private static String last = "";
+    private static Class<?> sz;
+    private static boolean tried;
+
+    private static Class<?> cls() {
+        if (!tried) {
+            tried = true;
+            try { sz = Class.forName("rikka.shizuku.Shizuku"); } catch (Throwable t) { sz = null; }
+        }
+        return sz;
+    }
+
+    public static boolean libraryPresent() { return cls() != null; }
+
+    private static boolean ping() {
+        try { return (Boolean) cls().getMethod("pingBinder").invoke(null); } catch (Throwable t) { return false; }
+    }
+
+    public static boolean granted() {
+        try {
+            if (!libraryPresent() || !ping()) return false;
+            return ((Integer) cls().getMethod("checkSelfPermission").invoke(null)) == 0;
+        } catch (Throwable t) { return false; }
+    }
+
+    public static void request() {
+        try {
+            if (libraryPresent() && ping()) cls().getMethod("requestPermission", int.class).invoke(null, REQ);
+        } catch (Throwable t) { last = t.toString(); }
+    }
+
+    private static Process newProcess(String[] cmd) throws Exception {
+        java.lang.reflect.Method m = cls().getDeclaredMethod("newProcess", String[].class, String[].class, String.class);
+        m.setAccessible(true);
+        return (Process) m.invoke(null, cmd, null, null);
+    }
+
+    public static void run(final String cmd) {
+        if (!libraryPresent()) return;
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    Process p = newProcess(new String[]{"sh", "-c", cmd});
+                    java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = r.readLine()) != null) sb.append(line).append('\n');
+                    p.waitFor();
+                    last = sb.toString();
+                } catch (Throwable t) {
+                    last = t.toString();
+                }
+            }
+        }).start();
+    }
+
+    public static void disableShade() { run("cmd statusbar send-disable-flag statusbar-expansion"); }
+
+    public static void enableShade() { run("cmd statusbar send-disable-flag none"); }
+
+    public static String status() {
+        if (!libraryPresent()) {
+            return "Shizuku: مكتبة Shizuku غير مضافة للمشروع بعد، لذلك لا يمكن الربط (الحجب بالطبقة العلوية يعمل بدونها). انظر shizuku-extra/README.txt";
+        }
+        if (!ping()) return "Shizuku: غير شغّال. افتح تطبيق Shizuku وابدأ تشغيله (تصحيح لاسلكي أو root).";
+        if (!granted()) return "Shizuku: شغّال لكن لم تُمنح الصلاحية. اضغط زر الربط أو فعّل التطبيق من قائمة Shizuku.";
+        return "Shizuku: متصل ✓" + (last.length() > 0 ? "\nآخر نتيجة: " + last.trim() : "");
+    }
+}

@@ -1,0 +1,715 @@
+package com.iosisland.app;
+
+import android.animation.ArgbEvaluator;
+import android.animation.ValueAnimator;
+import android.app.NotificationManager;
+import android.bluetooth.BluetoothAdapter;
+import android.content.Context;
+import android.content.ComponentName;
+import android.content.IntentFilter;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
+import android.os.BatteryManager;
+import android.view.KeyEvent;
+import java.util.List;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.hardware.camera2.CameraManager;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.net.wifi.WifiManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.AlarmClock;
+import android.provider.MediaStore;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ImageView;
+import android.widget.TextView;
+
+public class ControlCenter {
+
+    private static final int FLAGS =
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+
+    private static final int BLUE = 0xFF0A84FF;
+    private static final int ORANGE = 0xFFFF9F0A;
+    private static final int OFF = 0x4DFFFFFF;
+    private static final int CARD = 0x40FFFFFF;
+    private static final int BARE = 0x1AFFFFFF;
+
+    private final Context ctx;
+    private final WindowManager wm;
+    private final Handler h = new Handler(Looper.getMainLooper());
+
+    private FrameLayout root;
+    private LinearLayout panel;
+    private boolean open;
+    private boolean torchOn;
+    private boolean askedWrite;
+    private FrameLayout bAir, bCell, bWifi, bBt, bTorch;
+    private LinearLayout tRot, tDnd;
+    private int circD = 116, miniD = 56, miniGap = 12;
+    private TextView battText, mTitle, mSub;
+    private Icons mPlay;
+    private View blur;
+
+    public ControlCenter(Context c, WindowManager w) {
+        ctx = c;
+        wm = w;
+    }
+
+    public boolean isOpen() { return open; }
+
+    private int dp(float v) { return Util.dp(ctx, v); }
+
+    // ------------------------------------------------------------ عرض / إخفاء
+
+    public void show() {
+        if (open) return;
+        open = true;
+        askedWrite = false;
+        try {
+            build();
+        } catch (Throwable t) {
+            open = false;
+            Util.saveError(ctx, "CC.build", t);
+            return;
+        }
+
+        WindowManager.LayoutParams l = new WindowManager.LayoutParams(-1, -1,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, FLAGS, PixelFormat.TRANSLUCENT);
+        try {
+            l.flags |= 0x00000004; // FLAG_BLUR_BEHIND
+            WindowManager.LayoutParams.class.getMethod("setBlurBehindRadius", int.class).invoke(l, 60);
+        } catch (Throwable t) { }
+        Util.cutout(l);
+        wm.addView(root, l);
+        refresh();
+
+        // الخلفية المموّهة تظهر تدريجياً (إظهار شفافية فقط: رخيص على المعالجات الضعيفة)
+        if (blur != null) {
+            blur.setAlpha(0f);
+            blur.animate().alpha(1f).setDuration(320).start();
+        }
+
+        panel.setTranslationY(-dp(500));
+        panel.animate().translationY(0).setDuration(450)
+                .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        for (int i = 0; i < panel.getChildCount(); i++) {
+            View c = panel.getChildAt(i);
+            c.setScaleX(0.9f);
+            c.setScaleY(0.9f);
+            c.animate().scaleX(1f).scaleY(1f).setStartDelay(i * 60).setDuration(380).start();
+        }
+    }
+
+    public void close() {
+        if (!open) return;
+        open = false;
+        final View v = root;
+        panel.animate().translationY(-dp(500)).setDuration(300).start();
+        v.animate().alpha(0f).setDuration(280).withEndAction(new Runnable() {
+            public void run() {
+                try { wm.removeView(v); } catch (Exception e) { }
+            }
+        }).start();
+    }
+
+    // ------------------------------------------------------------ بناء الواجهة
+
+    private void build() {
+        root = new FrameLayout(ctx);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        root.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { close(); }
+        });
+        blur = Util.blurLayer(ctx, 0x70);
+        root.addView(blur, new FrameLayout.LayoutParams(-1, -1));
+
+        // قياسات مأخوذة من لقطة الآيفون (عرض 720px)، كنسب من عرض الشاشة:
+        // هامش 71px، بلاطة 122px، فراغ 30px، دائرة الاتصال 98px، دائرة صغيرة 46px
+        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
+        int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
+        final int M = Math.round(0.0986f * screenW);
+        final int G = Math.round(0.0417f * screenW);
+        final int U = Math.round(0.1694f * screenW);
+        circD = Math.round(0.136f * screenW);
+        miniD = Math.round(0.064f * screenW);
+        miniGap = Math.round(0.0125f * screenW);
+        final int topGap = Math.max(dp(6), Math.round(0.15f * screenH) - Util.statusBarHeight(ctx) - dp(10) - dp(44));
+        final int W2 = 2 * U + G;
+
+        panel = new LinearLayout(ctx);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { }
+        });
+        FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(-1, -2);
+        pl.setMargins(M, Util.statusBarHeight(ctx) + dp(10), M, 0);
+        root.addView(panel, pl);
+
+        // الرأس: زر + (يسار)، نسبة البطارية، زر الطاقة (يمين) مثل iOS
+        LinearLayout head = new LinearLayout(ctx);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout plus = headCircle(Icons.PLUS);
+        head.addView(plus, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        View hs = new View(ctx);
+        head.addView(hs, new LinearLayout.LayoutParams(0, 1, 1f));
+        battText = new TextView(ctx);
+        battText.setTextColor(Color.WHITE);
+        battText.setTextSize(14);
+        battText.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        head.addView(battText);
+        Icons bi = new Icons(ctx, Icons.BATTERY, Color.WHITE);
+        bi.setTag("batt");
+        head.addView(bi, new LinearLayout.LayoutParams(dp(26), dp(22)));
+        FrameLayout pw = headCircle(Icons.POWER);
+        LinearLayout.LayoutParams pwp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        pwp.setMarginStart(dp(12));
+        head.addView(pw, pwp);
+        panel.addView(head, new LinearLayout.LayoutParams(-1, dp(44)));
+        on(plus, new Runnable() {
+            public void run() {
+                close();
+                try {
+                    Intent i = new Intent(ctx, MainActivity.class);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ctx.startActivity(i);
+                } catch (Throwable t) { }
+            }
+        });
+        on(pw, new Runnable() {
+            public void run() {
+                close();
+                IslandService s2 = IslandService.instance;
+                if (s2 != null) s2.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG);
+            }
+        });
+
+        // الصف الأول: الاتصالات + الوسائط
+        LinearLayout rowA = row(W2, topGap);
+        LinearLayout conn = card();
+        conn.setOrientation(LinearLayout.VERTICAL);
+        conn.setPadding(0, 0, 0, 0);
+        LinearLayout ca = new LinearLayout(ctx);
+        LinearLayout cb = new LinearLayout(ctx);
+        conn.addView(ca, new LinearLayout.LayoutParams(-1, 0, 1f));
+        conn.addView(cb, new LinearLayout.LayoutParams(-1, 0, 1f));
+        bAir = circle(Icons.AIR);
+        bCell = circle(Icons.CELL);
+        bWifi = circle(Icons.WIFI);
+        bBt = miniCircle(Icons.BT);
+        FrameLayout mCellS = miniCircle(Icons.CELL);
+        FrameLayout mCast = miniCircle(Icons.MIRROR);
+        FrameLayout mNfc = miniCircle(Icons.DEVICE);
+        ca.addView(cell(bAir));
+        ca.addView(cell(bCell));
+        cb.addView(cell(bWifi));
+        LinearLayout cluster = new LinearLayout(ctx);
+        cluster.setOrientation(LinearLayout.VERTICAL);
+        cluster.setGravity(Gravity.CENTER);
+        LinearLayout c1 = new LinearLayout(ctx);
+        c1.addView(bBt, new LinearLayout.LayoutParams(miniD, miniD));
+        LinearLayout.LayoutParams m1 = new LinearLayout.LayoutParams(miniD, miniD);
+        m1.setMarginStart(miniGap);
+        c1.addView(mCellS, m1);
+        LinearLayout c2 = new LinearLayout(ctx);
+        c2.addView(mCast, new LinearLayout.LayoutParams(miniD, miniD));
+        LinearLayout.LayoutParams m2 = new LinearLayout.LayoutParams(miniD, miniD);
+        m2.setMarginStart(miniGap);
+        c2.addView(mNfc, m2);
+        cluster.addView(c1);
+        LinearLayout.LayoutParams c2p = new LinearLayout.LayoutParams(-2, -2);
+        c2p.topMargin = miniGap;
+        cluster.addView(c2, c2p);
+        FrameLayout clusterCell = new FrameLayout(ctx);
+        clusterCell.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1f));
+        clusterCell.addView(cluster, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        cb.addView(clusterCell);
+        on(mCellS, new Runnable() { public void run() { openSettings(Settings.ACTION_DATA_ROAMING_SETTINGS); } });
+        on(mCast, new Runnable() { public void run() { openSettings(Settings.ACTION_CAST_SETTINGS); } });
+        on(mNfc, new Runnable() { public void run() { openSettings(Settings.ACTION_NFC_SETTINGS); } });
+        rowA.addView(conn, new LinearLayout.LayoutParams(W2, -1));
+
+        LinearLayout media = card();
+        media.setOrientation(LinearLayout.VERTICAL);
+        media.setPadding(dp(12), dp(12), dp(12), dp(6));
+        LinearLayout mtop = new LinearLayout(ctx);
+        mtop.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout art = new FrameLayout(ctx);
+        art.setBackground(Util.round(0x33FFFFFF, dp(10)));
+        art.addView(new Icons(ctx, Icons.MUSIC, 0x99FFFFFF), new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        mtop.addView(art, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        View ms = new View(ctx);
+        mtop.addView(ms, new LinearLayout.LayoutParams(0, 1, 1f));
+        FrameLayout cast = new FrameLayout(ctx);
+        cast.setBackground(Util.oval(0x33FFFFFF));
+        cast.addView(new Icons(ctx, Icons.MIRROR, Color.WHITE), new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+        mtop.addView(cast, new LinearLayout.LayoutParams(miniD, miniD));
+        media.addView(mtop, new LinearLayout.LayoutParams(-1, dp(40)));
+        on(cast, new Runnable() { public void run() { openSettings(Settings.ACTION_CAST_SETTINGS); } });
+        mTitle = new TextView(ctx);
+        mTitle.setTextColor(Color.WHITE);
+        mTitle.setTextSize(13);
+        mTitle.setSingleLine(true);
+        mTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        mTitle.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        mTitle.setPadding(0, dp(6), 0, 0);
+        mSub = new TextView(ctx);
+        mSub.setTextColor(0xFFB0B0B8);
+        mSub.setTextSize(11);
+        mSub.setSingleLine(true);
+        mSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        media.addView(mTitle);
+        media.addView(mSub);
+        View grow = new View(ctx);
+        media.addView(grow, new LinearLayout.LayoutParams(1, 0, 1f));
+        LinearLayout ctl = new LinearLayout(ctx);
+        ctl.setGravity(Gravity.CENTER);
+        FrameLayout prev = iconButton(Icons.PREV, 24);
+        FrameLayout play = iconButton(Icons.PLAY, 30);
+        mPlay = (Icons) play.getChildAt(0);
+        FrameLayout next = iconButton(Icons.NEXT, 24);
+        ctl.addView(prev, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        ctl.addView(play, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        ctl.addView(next, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        media.addView(ctl, new LinearLayout.LayoutParams(-1, dp(44)));
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(W2, -1);
+        mp.setMargins(G, 0, 0, 0);
+        rowA.addView(media, mp);
+        panel.addView(rowA);
+        on(prev, new Runnable() { public void run() { mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS); later(); } });
+        on(play, new Runnable() { public void run() { mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); later(); } });
+        on(next, new Runnable() { public void run() { mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); later(); } });
+
+        // الصف الثاني: تدوير + نسخ الشاشة
+        LinearLayout rowB = row(U, G);
+        tRot = tile(Icons.ROT, "");
+        LinearLayout tMirror = tile(Icons.MIRROR, "");
+        rowB.addView(tRot, new LinearLayout.LayoutParams(U, U));
+        LinearLayout.LayoutParams mm = new LinearLayout.LayoutParams(U, U);
+        mm.setMargins(G, 0, 0, 0);
+        rowB.addView(tMirror, mm);
+        panel.addView(rowB);
+
+        // الصف الثالث: تركيز + سطوع + صوت (مربعات)
+        LinearLayout rowC2 = row(U, G);
+        tDnd = pill(Icons.MOON, "تركيز");
+        rowC2.addView(tDnd, new LinearLayout.LayoutParams(W2, U));
+
+        VerticalSlider sb = new VerticalSlider(ctx, Icons.SUN);
+        sb.setValue(currentBrightness() / 255f);
+        sb.setListener(new VerticalSlider.Listener() {
+            public void onChange(float v) { setBrightness(Math.round(v * 255)); }
+        });
+        LinearLayout.LayoutParams sbp = new LinearLayout.LayoutParams(U, U);
+        sbp.setMargins(G, 0, 0, 0);
+        rowC2.addView(sb, sbp);
+
+        final AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+        final int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        VerticalSlider sv = new VerticalSlider(ctx, Icons.VOL);
+        sv.setValue(am.getStreamVolume(AudioManager.STREAM_MUSIC) / (float) max);
+        sv.setListener(new VerticalSlider.Listener() {
+            public void onChange(float v) {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(v * max), 0);
+            }
+        });
+        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(U, U);
+        vp.setMargins(G, 0, 0, 0);
+        rowC2.addView(sv, vp);
+        panel.addView(rowC2);
+
+        // الصف الثالث: كشاف، مؤقت، حاسبة، كاميرا
+        LinearLayout rowC = row(U, G);
+        bTorch = square(Icons.TORCH);
+        FrameLayout bClock = square(Icons.TIMER);
+        FrameLayout bCalc = square(Icons.CALC);
+        FrameLayout bCam = square(Icons.CAM);
+        rowC.addView(bTorch, new LinearLayout.LayoutParams(U, U));
+        FrameLayout[] rest = {bClock, bCalc, bCam};
+        for (FrameLayout f : rest) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(U, U);
+            lp.setMargins(G, 0, 0, 0);
+            rowC.addView(f, lp);
+        }
+        panel.addView(rowC);
+
+        LinearLayout rowQ = row(U, G);
+        FrameLayout bQr = square(Icons.QR);
+        rowQ.addView(bQr, new LinearLayout.LayoutParams(U, U));
+        panel.addView(rowQ);
+        on(bQr, new Runnable() { public void run() { launch(new Intent(MediaStore.ACTION_IMAGE_CAPTURE)); } });
+
+        // الأحداث
+        on(bAir, new Runnable() { public void run() { openSettings(Settings.ACTION_AIRPLANE_MODE_SETTINGS); } });
+        on(bCell, new Runnable() { public void run() { openSettings(Settings.ACTION_WIRELESS_SETTINGS); } });
+        on(bWifi, new Runnable() { public void run() { toggleWifi(); } });
+        on(bBt, new Runnable() { public void run() { toggleBluetooth(); } });
+        on(tRot, new Runnable() { public void run() { toggleRotation(); } });
+        on(tMirror, new Runnable() { public void run() { openSettings(Settings.ACTION_CAST_SETTINGS); } });
+        on(tDnd, new Runnable() { public void run() { toggleDnd(); } });
+        on(bTorch, new Runnable() { public void run() { toggleTorch(); } });
+        on(bClock, new Runnable() { public void run() { launch(new Intent(AlarmClock.ACTION_SHOW_ALARMS)); } });
+        on(bCalc, new Runnable() {
+            public void run() {
+                launch(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALCULATOR));
+            }
+        });
+        on(bCam, new Runnable() {
+            public void run() { launch(new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)); }
+        });
+    }
+
+    // ---- عناصر مساعدة جديدة
+
+    private FrameLayout square(int icon) {
+        FrameLayout f = new FrameLayout(ctx);
+        f.setBackground(Util.round(BARE, dp(40)));
+        Icons i = new Icons(ctx, icon, Color.WHITE);
+        i.setTag("ic");
+        f.addView(i, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
+        return f;
+    }
+
+    private void squareState(FrameLayout f, boolean on) {
+        f.setBackground(Util.round(on ? 0xFFFFFFFF : BARE, dp(40)));
+        View ic = f.findViewWithTag("ic");
+        if (ic instanceof Icons) ((Icons) ic).setColor(on ? 0xFF1C1C1E : Color.WHITE);
+    }
+
+    private FrameLayout iconButton(int icon, int size) {
+        FrameLayout f = new FrameLayout(ctx);
+        f.addView(new Icons(ctx, icon, Color.WHITE),
+                new FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER));
+        return f;
+    }
+
+    private LinearLayout pill(int icon, String label) {
+        LinearLayout t = new LinearLayout(ctx);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setPadding(dp(14), 0, dp(10), 0);
+        t.setBackground(Util.round(BARE, dp(40)));
+        Icons i = new Icons(ctx, icon, Color.WHITE);
+        i.setTag("ic");
+        t.addView(i, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        TextView l = new TextView(ctx);
+        l.setText(label);
+        l.setTextSize(14);
+        l.setTextColor(Color.WHITE);
+        l.setTag("lb");
+        l.setPadding(dp(10), 0, 0, 0);
+        l.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        t.addView(l);
+        return t;
+    }
+
+    private void mediaKey(int code) {
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+            am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+        } catch (Throwable t) { }
+    }
+
+    private void refreshMedia() {
+        String title = "لا يوجد تشغيل";
+        String sub = "";
+        boolean playing = false;
+        try {
+            if (NoteListener.connected) {
+                MediaSessionManager msm = (MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
+                List<MediaController> cs = msm.getActiveSessions(new ComponentName(ctx, NoteListener.class));
+                if (cs != null && !cs.isEmpty()) {
+                    MediaController c = cs.get(0);
+                    MediaMetadata md = c.getMetadata();
+                    if (md != null) {
+                        CharSequence t = md.getText(MediaMetadata.METADATA_KEY_TITLE);
+                        CharSequence a = md.getText(MediaMetadata.METADATA_KEY_ARTIST);
+                        if (t != null) title = t.toString();
+                        if (a != null) sub = a.toString();
+                    }
+                    PlaybackState ps = c.getPlaybackState();
+                    playing = ps != null && ps.getState() == PlaybackState.STATE_PLAYING;
+                }
+            }
+        } catch (Throwable t) { }
+        if (mTitle != null) mTitle.setText(title.equals("لا يوجد تشغيل") ? "لا يوجد تشغيل" : title);
+        if (mSub != null) mSub.setText(sub);
+        if (mPlay != null) mPlay.setType(playing ? Icons.PAUSE : Icons.PLAY);
+    }
+
+    private void refreshBattery() {
+        try {
+            Intent b = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (b != null && battText != null) {
+                int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                int scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                float f = level < 0 ? 0f : level / (float) scale;
+                battText.setText(Math.round(f * 100) + " %  ");
+                View bi = root.findViewWithTag("batt");
+                if (bi instanceof Icons) ((Icons) bi).setLevel(f);
+            }
+        } catch (Throwable t) { }
+    }
+
+    private LinearLayout row(int height, int topMargin) {
+        LinearLayout r = new LinearLayout(ctx);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, height);
+        p.setMargins(0, topMargin, 0, 0);
+        r.setLayoutParams(p);
+        return r;
+    }
+
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(ctx);
+        c.setBackground(Util.round(CARD, dp(28)));
+        return c;
+    }
+
+    private FrameLayout circle(int icon) {
+        FrameLayout f = new FrameLayout(ctx);
+        f.setBackground(Util.oval(OFF));
+        Icons i = new Icons(ctx, icon, Color.WHITE);
+        i.setTag("ic");
+        f.addView(i, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
+        return f;
+    }
+
+    private FrameLayout miniCircle(int icon) {
+        FrameLayout f = new FrameLayout(ctx);
+        f.setBackground(Util.oval(OFF));
+        Icons i = new Icons(ctx, icon, Color.WHITE);
+        i.setTag("ic");
+        f.addView(i, new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
+        return f;
+    }
+
+    private FrameLayout headCircle(int icon) {
+        FrameLayout f = new FrameLayout(ctx);
+        f.setBackground(Util.oval(0x33FFFFFF));
+        f.addView(new Icons(ctx, icon, Color.WHITE), new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+        return f;
+    }
+
+    private FrameLayout cell(FrameLayout circle) {
+        FrameLayout f = new FrameLayout(ctx);
+        f.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1f));
+        f.addView(circle, new FrameLayout.LayoutParams(circD, circD, Gravity.CENTER));
+        return f;
+    }
+
+    private LinearLayout tile(int icon, String label) {
+        LinearLayout t = new LinearLayout(ctx);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(Util.round(BARE, dp(40)));
+        Icons i = new Icons(ctx, icon, Color.WHITE);
+        i.setTag("ic");
+        t.addView(i, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        if (label.length() > 0) {
+            TextView l = new TextView(ctx);
+            l.setText(label);
+            l.setTextSize(12);
+            l.setTextColor(Color.WHITE);
+            l.setTag("lb");
+            l.setGravity(Gravity.CENTER);
+            l.setPadding(0, dp(4), 0, 0);
+            t.addView(l);
+        }
+        return t;
+    }
+
+    private void on(View v, final Runnable r) {
+        v.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View x) {
+                x.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                r.run();
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ الحالات
+
+    private void refresh() {
+        circleState(bAir, airplaneOn(), ORANGE);
+        circleState(bCell, false, BLUE);
+        circleState(bWifi, wifiOn(), BLUE);
+        circleState(bBt, btOn(), BLUE);
+        squareState(bTorch, torchOn);
+        refreshMedia();
+        refreshBattery();
+        tileState(tRot, rotationLocked());
+        tileState(tDnd, dndOn());
+    }
+
+    private void circleState(FrameLayout v, boolean on, int color) {
+        v.setBackground(Util.oval(on ? color : OFF));
+    }
+
+    private void tileState(LinearLayout v, boolean on) {
+        v.setBackground(Util.round(on ? 0xFFFFFFFF : BARE, dp(40)));
+        int c = on ? Color.BLACK : Color.WHITE;
+        View ic = v.findViewWithTag("ic");
+        if (ic instanceof Icons) ((Icons) ic).setColor(c);
+        View lb = v.findViewWithTag("lb");
+        if (lb instanceof TextView) ((TextView) lb).setTextColor(c);
+    }
+
+    private void later() {
+        h.postDelayed(new Runnable() {
+            public void run() { if (open) refresh(); }
+        }, 600);
+    }
+
+    private boolean airplaneOn() {
+        try {
+            return Settings.Global.getInt(ctx.getContentResolver(), "airplane_mode_on", 0) != 0;
+        } catch (Exception e) { return false; }
+    }
+
+    private boolean wifiOn() {
+        try {
+            WifiManager w = (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            return w.isWifiEnabled();
+        } catch (Exception e) { return false; }
+    }
+
+    private boolean btOn() {
+        try {
+            BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
+            return a != null && a.isEnabled();
+        } catch (Exception e) { return false; }
+    }
+
+    private boolean rotationLocked() {
+        try {
+            return Settings.System.getInt(ctx.getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 1) == 0;
+        } catch (Exception e) { return false; }
+    }
+
+    private boolean dndOn() {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            int f = nm.getCurrentInterruptionFilter();
+            return f != NotificationManager.INTERRUPTION_FILTER_ALL && f != NotificationManager.INTERRUPTION_FILTER_UNKNOWN;
+        } catch (Exception e) { return false; }
+    }
+
+    // ------------------------------------------------------------ الإجراءات
+
+    private void toggleWifi() {
+        try {
+            WifiManager w = (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            boolean on = w.isWifiEnabled();
+            if (!w.setWifiEnabled(!on)) openSettings(Settings.ACTION_WIFI_SETTINGS);
+        } catch (Exception e) {
+            openSettings(Settings.ACTION_WIFI_SETTINGS);
+            return;
+        }
+        later();
+    }
+
+    private void toggleBluetooth() {
+        try {
+            BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
+            if (a == null) return;
+            boolean ok = a.isEnabled() ? a.disable() : a.enable();
+            if (!ok) openSettings(Settings.ACTION_BLUETOOTH_SETTINGS);
+        } catch (Exception e) {
+            openSettings(Settings.ACTION_BLUETOOTH_SETTINGS);
+            return;
+        }
+        later();
+    }
+
+    private void toggleRotation() {
+        if (!Settings.System.canWrite(ctx)) {
+            openWriteSettings();
+            return;
+        }
+        Settings.System.putInt(ctx.getContentResolver(), Settings.System.ACCELEROMETER_ROTATION,
+                rotationLocked() ? 1 : 0);
+        later();
+    }
+
+    private void toggleDnd() {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (!nm.isNotificationPolicyAccessGranted()) {
+                openSettings(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);
+                return;
+            }
+            nm.setInterruptionFilter(dndOn()
+                    ? NotificationManager.INTERRUPTION_FILTER_ALL
+                    : NotificationManager.INTERRUPTION_FILTER_PRIORITY);
+        } catch (Exception e) { }
+        later();
+    }
+
+    private void toggleTorch() {
+        try {
+            CameraManager cm = (CameraManager) ctx.getSystemService(Context.CAMERA_SERVICE);
+            torchOn = !torchOn;
+            Util.ignoreUntil = android.os.SystemClock.elapsedRealtime() + 4000;
+            cm.setTorchMode(cm.getCameraIdList()[0], torchOn);
+        } catch (Exception e) {
+            torchOn = false;
+        }
+        refresh();
+    }
+
+    private int currentBrightness() {
+        try {
+            return Settings.System.getInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS);
+        } catch (Exception e) { return 128; }
+    }
+
+    private void setBrightness(int v) {
+        if (!Settings.System.canWrite(ctx)) {
+            if (!askedWrite) {
+                askedWrite = true;
+                openWriteSettings();
+            }
+            return;
+        }
+        Settings.System.putInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+        Settings.System.putInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, Math.max(1, v));
+    }
+
+    private void openWriteSettings() {
+        try {
+            Intent i = new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS);
+            i.setData(Uri.parse("package:" + ctx.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Exception e) { }
+        close();
+    }
+
+    private void openSettings(String action) {
+        launch(new Intent(action));
+    }
+
+    private void launch(Intent i) {
+        try {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Exception e) { }
+        close();
+    }
+}

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="settings"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher"
+        android:shortcutShortLabel="@string/sc_settings"
+        android:shortcutLongLabel="@string/sc_settings">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.iosisland.app"
+            android:targetClass="com.iosisland.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="home"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher"
+        android:shortcutShortLabel="@string/sc_home"
+        android:shortcutLongLabel="@string/sc_home">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="com.iosisland.app"
+            android:targetClass="com.iosisland.app.HomeActivity" />
+    </shortcut>
+</shortcuts>

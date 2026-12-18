@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">iOS Island</string>
+    <string name="service_desc">يعرض الجزيرة الديناميكية ومركز التحكم فوق النظام. لا يقرأ محتوى الشاشة.</string>
+    <string name="sc_settings">Settings</string>
+    <string name="sc_home">iOS Home</string>
+</resources>
