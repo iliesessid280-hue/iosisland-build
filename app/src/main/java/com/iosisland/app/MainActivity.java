@@ -151,7 +151,9 @@ public class MainActivity extends Activity {
         sf.addView(sv, new FrameLayout.LayoutParams(-1, -1));
         setContentView(sf);
 
-        TextView title = text("iOS Island", 34, Color.BLACK, true);
+        String ver = "";
+        try { ver = "  v" + getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable t) { }
+        TextView title = text("iOS Island" + ver, 34, Color.BLACK, true);
         root.addView(title);
 
         status = new TextView(this);
