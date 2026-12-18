@@ -54,6 +54,8 @@ public class NoteListener extends NotificationListenerService {
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         try {
+            // إشعارات تطبيقنا نفسه (مثل «الجزيرة تعمل») ليست إشعارات للمستخدم
+            if (getPackageName().equals(sbn.getPackageName())) return;
             Note n = build(sbn);
             if (n == null) return;
             boolean silent = android.os.SystemClock.elapsedRealtime() < Util.ignoreUntil;

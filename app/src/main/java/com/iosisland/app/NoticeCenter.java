@@ -343,8 +343,8 @@ public class NoticeCenter {
         del.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { removeCell(cell, n); }
         });
-        actions.addView(open, new LinearLayout.LayoutParams(dp(74), -1));
-        LinearLayout.LayoutParams dp1 = new LinearLayout.LayoutParams(dp(74), -1);
+        actions.addView(open, new LinearLayout.LayoutParams(dp(68), dp(52)));
+        LinearLayout.LayoutParams dp1 = new LinearLayout.LayoutParams(dp(68), dp(52));
         dp1.setMarginStart(dp(6));
         actions.addView(del, dp1);
         actions.setVisibility(View.INVISIBLE);
@@ -407,7 +407,7 @@ public class NoticeCenter {
         b.setTextSize(14);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         b.setGravity(Gravity.CENTER);
-        b.setBackground(Util.round(color, dp(22)));
+        b.setBackground(Util.round(color, dp(26)));
         return b;
     }
 
@@ -453,14 +453,16 @@ public class NoticeCenter {
         final int reveal = dp(154);
         card.setOnTouchListener(new View.OnTouchListener() {
             float dx0, dy0, base;
-            boolean swiping;
+            boolean swiping, held;
             VelocityTracker vt;
             final Runnable longP = new Runnable() {
                 public void run() {
                     if (swiping || asStack) return;
                     cell.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-                    n.expanded = !n.expanded;
-                    rebuild();
+                    swiping = true; // لا يُعتبر نقراً عند الرفع
+                    held = true;
+                    cell.getChildAt(0).setVisibility(View.VISIBLE);
+                    card.animate().translationX(-reveal).setDuration(220).start();
                 }
             };
 
@@ -473,6 +475,7 @@ public class NoticeCenter {
                         dy0 = e.getRawY();
                         base = v.getTranslationX();
                         swiping = false;
+                        held = false;
                         v.postDelayed(longP, 500);
                         return true;
                     case MotionEvent.ACTION_MOVE:
@@ -492,6 +495,12 @@ public class NoticeCenter {
                         return true;
                     case MotionEvent.ACTION_UP:
                         v.removeCallbacks(longP);
+                        if (held) {
+                            held = false;
+                            if (vt != null) { vt.recycle(); vt = null; }
+                            v.animate().translationX(-reveal).setDuration(180).start();
+                            return true;
+                        }
                         vt.computeCurrentVelocity(1000);
                         float vx = vt.getXVelocity();
                         vt.recycle();
