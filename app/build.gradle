@@ -10,8 +10,8 @@ android {
         applicationId 'com.iosisland.app'
         minSdk 26
         targetSdk 28
-        versionCode 94
-        versionName '0.9.5'
+        versionCode 95
+        versionName '0.9.6'
     }
 
     signingConfigs {

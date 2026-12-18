@@ -105,12 +105,41 @@ public class ShizukuBridge {
     }
 
     /** يطبّق الحجب حسب الإعدادات: لوحة الإشعارات و/أو الإعدادات السريعة. كلاهما مغلق = استعادة كل شيء. */
+    private static boolean inited;
+
+    /** يربط مستمعين: عند وصول Shizuku أو منح الصلاحية يُعاد تطبيق الحجب تلقائياً */
+    public static void init(final Context ctx) {
+        if (inited) return;
+        try {
+            final Context c = ctx.getApplicationContext();
+            rikka.shizuku.Shizuku.addBinderReceivedListenerSticky(new rikka.shizuku.Shizuku.OnBinderReceivedListener() {
+                public void onBinderReceived() { apply(c); }
+            });
+            rikka.shizuku.Shizuku.addRequestPermissionResultListener(new rikka.shizuku.Shizuku.OnRequestPermissionResultListener() {
+                public void onRequestPermissionResult(int requestCode, int grantResult) {
+                    if (grantResult == 0) apply(c);
+                }
+            });
+            inited = true;
+        } catch (Throwable t) { last = "init: " + t; }
+    }
+
     public static void apply(Context c) {
         final boolean n = Util.prefs(c).getBoolean("shNotif", false);
         final boolean q = Util.prefs(c).getBoolean("shQs", false);
-        if (!libraryPresent()) return;
+        if (!libraryPresent() || !granted()) return;
         new Thread(new Runnable() {
             public void run() {
+                String out;
+                for (int attempt = 0; attempt < 3; attempt++) {
+                    out = doApply(n, q);
+                    last = out;
+                    if (!out.startsWith("ERR")) break;
+                    try { Thread.sleep(1500); } catch (Throwable t) { }
+                }
+            }
+
+            private String doApply(boolean n, boolean q) {
                 String out;
                 if (!n && !q) {
                     out = exec("cmd statusbar send-disable-flag none");
@@ -125,7 +154,7 @@ public class ShizukuBridge {
                         out = "(الاسم العام) " + out2;
                     }
                 }
-                last = out;
+                return out;
             }
         }).start();
     }

@@ -91,6 +91,7 @@ public class IslandService extends AccessibilityService {
             if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
                 if (cc != null) cc.close();
                 if (notices != null) notices.close();
+                try { ShizukuBridge.apply(IslandService.this); } catch (Throwable t) { }
                 if (Util.prefs(IslandService.this).getBoolean("lock", false)) lock.show();
             } else if (Intent.ACTION_USER_PRESENT.equals(i.getAction())) {
                 // المستخدم فتح قفل النظام الأصلي (بصمة مثلاً): نفتح شاشتنا معه تلقائياً
@@ -129,6 +130,7 @@ public class IslandService extends AccessibilityService {
             IntentFilter sf = new IntentFilter(Intent.ACTION_SCREEN_OFF);
             sf.addAction(Intent.ACTION_USER_PRESENT);
             registerReceiver(screenReceiver, sf);
+            ShizukuBridge.init(this);
             if (ShizukuBridge.granted()) {
                 ShizukuBridge.apply(this);
             }

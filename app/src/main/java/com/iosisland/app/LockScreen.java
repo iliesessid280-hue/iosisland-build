@@ -70,29 +70,39 @@ public class LockScreen {
     private void rebuildNotices() {
         if (noticeBox == null) return;
         noticeBox.removeAllViews();
-        for (int i = 0; i < notices.size(); i++) {
-            TextView t = new TextView(ctx);
-            t.setText(notices.get(i));
-            t.setTextColor(Color.WHITE);
-            t.setTextSize(14);
-            t.setMaxLines(2);
-            t.setEllipsize(TextUtils.TruncateAt.END);
-            t.setPadding(dp(16), dp(12), dp(16), dp(12));
-            GradientDrawable gl = new GradientDrawable();
-            gl.setColor(0x55303038);
-            gl.setCornerRadius(dp(22));
-            gl.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
-            t.setBackground(gl);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-            p.setMargins(0, 0, 0, dp(8));
-            noticeBox.addView(t, p);
-            if (i == 0) {
-                t.setAlpha(0f);
-                t.animate().alpha(1f).setDuration(400).start();
+        java.util.ArrayList<Note> all = Notes.snapshot();
+        if (all.size() == 0) {
+            // لا إشعارات حقيقية: أظهر آخر نص تنبيه فقط إن وُجد (مثل التجربة)
+            if (notices.size() > 0) {
+                Note t = new Note();
+                t.app = "iOS Island";
+                t.title = notices.get(0);
+                t.text = "";
+                t.when = System.currentTimeMillis();
+                all.add(t);
             }
         }
+        if (all.size() == 0) return;
+        View top = NoteCard.build(ctx, all.get(0));
+        noticeBox.addView(top, new LinearLayout.LayoutParams(-1, -2));
+        if (all.size() > 1) {
+            // بطاقتان شبحيتان أسفلها: دلالة على تكدّس الإشعارات (مثل مركز الإشعارات)
+            View g1 = new View(ctx);
+            g1.setBackground(NoteCard.glass(ctx, 12, 0x40303038));
+            LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(-1, dp(9));
+            p1.setMargins(dp(14), dp(3), dp(14), 0);
+            noticeBox.addView(g1, p1);
+            if (all.size() > 2) {
+                View g2 = new View(ctx);
+                g2.setBackground(NoteCard.glass(ctx, 12, 0x2A303038));
+                LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(-1, dp(9));
+                p2.setMargins(dp(28), dp(3), dp(28), 0);
+                noticeBox.addView(g2, p2);
+            }
+        }
+        top.setAlpha(0f);
+        top.animate().alpha(1f).setDuration(350).start();
     }
-
     // ------------------------------------------------------------ عرض / إخفاء
 
     public void show() {
