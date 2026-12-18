@@ -43,7 +43,7 @@ public class VerticalSlider extends View {
     protected void onDraw(Canvas c) {
         float w = getWidth();
         float h = getHeight();
-        float r = Math.min(Util.dp(getContext(), 40), Math.min(w, h) / 2f);
+        float r = Math.min(Util.dp(getContext(), 26), Math.min(w, h) / 2f);
         rf.set(0, 0, w, h);
         c.drawRoundRect(rf, r, r, bg);
         c.save();
@@ -56,7 +56,7 @@ public class VerticalSlider extends View {
         icon.setColor(value > 0.12f ? 0xFF48484A : 0xFF9A9AA0);
         icon.layout(0, 0, sz, sz);
         c.save();
-        c.translate((w - sz) / 2f, h - sz - Util.dp(getContext(), 12));
+        c.translate((w - sz) / 2f, (h - sz) / 2f);
         icon.draw(c);
         c.restore();
     }

@@ -47,7 +47,7 @@ public class ControlCenter {
     private static final int ORANGE = 0xFFFF9F0A;
     private static final int OFF = 0x4DFFFFFF;
     private static final int CARD = 0x40FFFFFF;
-    private static final int BARE = 0x1AFFFFFF;
+    private static final int BARE = 0x00FFFFFF;
 
     private final Context ctx;
     private final WindowManager wm;
