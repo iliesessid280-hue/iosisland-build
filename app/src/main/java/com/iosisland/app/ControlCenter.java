@@ -497,20 +497,29 @@ public class ControlCenter {
         on(play, new Runnable() { public void run() { mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); later(); } });
         on(next, new Runnable() { public void run() { mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); later(); } });
 
-        // الصف الثاني: تدوير + نسخ الشاشة
-        LinearLayout rowB = row(U, G);
+        // كتلة التدوير/النسخ/التركيز + الشريطان: الشريطان عموديان يمتدان على صفّين (2U + G) بنسبة ≈ 1:2
+        final int SH = 2 * U + G;
+        LinearLayout block = new LinearLayout(ctx);
+        block.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, SH);
+        blp.setMargins(0, G, 0, 0);
+        block.setLayoutParams(blp);
+
+        LinearLayout left = new LinearLayout(ctx);
+        left.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout rowB = new LinearLayout(ctx);
         tRot = tile(Icons.ROT, "");
         LinearLayout tMirror = tile(Icons.MIRROR, "");
         rowB.addView(tRot, new LinearLayout.LayoutParams(U, U));
         LinearLayout.LayoutParams mm = new LinearLayout.LayoutParams(U, U);
         mm.setMargins(G, 0, 0, 0);
         rowB.addView(tMirror, mm);
-        panel.addView(rowB);
-
-        // الصف الثالث: تركيز + سطوع + صوت (مربعات)
-        LinearLayout rowC2 = row(U, G);
+        left.addView(rowB, new LinearLayout.LayoutParams(W2, U));
         tDnd = pill(Icons.MOON, "تركيز");
-        rowC2.addView(tDnd, new LinearLayout.LayoutParams(W2, U));
+        LinearLayout.LayoutParams dp2 = new LinearLayout.LayoutParams(W2, U);
+        dp2.setMargins(0, G, 0, 0);
+        left.addView(tDnd, dp2);
+        block.addView(left, new LinearLayout.LayoutParams(W2, SH));
 
         VerticalSlider sb = new VerticalSlider(ctx, Icons.SUN);
         sb.setValue(currentBrightness() / 255f);
@@ -523,9 +532,9 @@ public class ControlCenter {
                 setBrightness(b);
             }
         });
-        LinearLayout.LayoutParams sbp = new LinearLayout.LayoutParams(U, U);
+        LinearLayout.LayoutParams sbp = new LinearLayout.LayoutParams(U, SH);
         sbp.setMargins(G, 0, 0, 0);
-        rowC2.addView(sb, sbp);
+        block.addView(sb, sbp);
 
         final AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
         final int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
@@ -540,10 +549,10 @@ public class ControlCenter {
                 am.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0);
             }
         });
-        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(U, U);
+        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(U, SH);
         vp.setMargins(G, 0, 0, 0);
-        rowC2.addView(sv, vp);
-        panel.addView(rowC2);
+        block.addView(sv, vp);
+        panel.addView(block);
 
         // الصف الثالث: كشاف، مؤقت، حاسبة، كاميرا
         LinearLayout rowC = row(U, G);
