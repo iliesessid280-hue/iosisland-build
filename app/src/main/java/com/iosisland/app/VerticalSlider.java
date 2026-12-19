@@ -1,59 +1,106 @@
 package com.iosisland.app;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Shader;
+import android.os.SystemClock;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 
+/**
+ * شريط عمودي على طريقة iOS:
+ *  - السحب نسبي (لا يقفز المستوى عند اللمس، بل يتحرك بمقدار حركة الإصبع)
+ *  - المستوى المعروض يلحق الإصبع بتنعيم قصير (بلا تأخر ملحوظ)
+ *  - عند اللمس: يكبر قليلاً مع توهّج خفيف عند حافة التعبئة، ويعود بنابض عند الإفلات
+ *  - عند تجاوز الحد: يتمدد الشريط مطاطياً بمقاومة ثم يرتد (rubber band) مع نبضة لمس عند الوصول للحد
+ */
 public class VerticalSlider extends View {
 
     public interface Listener {
         void onChange(float value);
     }
 
-    private float value;
+    private static final float PRESS_SCALE = 0.04f;   // تكبير أقصى عند اللمس
+    private static final float MAX_STRETCH = 0.06f;   // تمدد مطاطي أقصى عند الحد
+
+    private float value;        // الهدف (0..1)
+    private float shown;        // المعروض (يلحق الهدف)
+    private float startValue, startY;
+    private float engage;       // 0..1 : حالة اللمس (تكبير + توهج)
+    private float stretch;      // تمدد مطاطي موقّع (+ للأعلى، - للأسفل)
+    private boolean atLimit;
+    private long lastSent;
+    private float lastSentValue = -1f;
+    private ValueAnimator anim;
+
     private final Icons icon;
-    private final int iconType;
     private Listener listener;
-    private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint glowP = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rf = new RectF();
     private final Path clip = new Path();
+    private final float glowH;
 
     public VerticalSlider(Context c, int iconType) {
         super(c);
-        this.iconType = iconType;
         this.icon = new Icons(c, iconType, 0xFF8E8E93);
-        bg.setColor(0x40FFFFFF);
         fill.setColor(0xF2FFFFFF);
+        glowH = Util.dp(c, 46);
         setBackground(new Glass(Util.dp(c, 26), 0x40FFFFFF, 1f));
     }
 
     public void setListener(Listener l) { listener = l; }
 
     public void setValue(float v) {
-        value = Math.max(0f, Math.min(1f, v));
+        value = shown = Math.max(0f, Math.min(1f, v));
         invalidate();
     }
 
     @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        glowP.setShader(new LinearGradient(0, 0, 0, glowH, 0x70FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+    }
+
+    @Override
     protected void onDraw(Canvas c) {
+        // المعروض يلحق الهدف بسرعة (≈ 3 إطارات) فيبدو الإحساس ناعماً لا متأخراً
+        float diff = value - shown;
+        if (Math.abs(diff) > 0.002f) {
+            shown += diff * 0.6f;
+            postInvalidateOnAnimation();
+        } else {
+            shown = value;
+        }
+
         float w = getWidth();
         float h = getHeight();
         float r = Math.min(Util.dp(getContext(), 26), Math.min(w, h) / 2f);
         rf.set(0, 0, w, h);
+        float top = h * (1f - shown);
         c.save();
         clip.reset();
         clip.addRoundRect(rf, r, r, Path.Direction.CW);
         c.clipPath(clip);
-        c.drawRect(0, h * (1f - value), w, h, fill);
+        c.drawRect(0, top, w, h, fill);
+        // توهج خفيف عند حافة التعبئة أثناء اللمس فقط
+        if (engage > 0.01f && shown > 0.02f && shown < 0.995f) {
+            glowP.setAlpha(Math.round(255 * Math.min(1f, engage)));
+            c.save();
+            c.translate(0, top);
+            c.clipRect(0, 0, w, Math.min(glowH, h - top));
+            c.drawRect(0, 0, w, glowH, glowP);
+            c.restore();
+        }
         c.restore();
         int sz = Util.dp(getContext(), 30);
-        icon.setColor(value > 0.12f ? 0xFF48484A : 0xFF9A9AA0);
+        icon.setColor(shown > 0.12f ? 0xFF48484A : 0xFF9A9AA0);
         icon.layout(0, 0, sz, sz);
         c.save();
         c.translate((w - sz) / 2f, (h - sz) / 2f);
@@ -61,14 +108,76 @@ public class VerticalSlider extends View {
         c.restore();
     }
 
+    // ------------------------------------------------------------ اللمس
+
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-        int a = e.getActionMasked();
-        if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
-            setValue(1f - e.getY() / getHeight());
-            if (listener != null) listener.onChange(value);
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                startY = e.getY();
+                startValue = value;
+                atLimit = false;
+                animateTo(1f, 0f, 120, new DecelerateInterpolator());
+                return true;
+            case MotionEvent.ACTION_MOVE: {
+                float raw = startValue + (startY - e.getY()) / Math.max(1f, getHeight());
+                float clamped = Math.max(0f, Math.min(1f, raw));
+                float over = raw - clamped;                      // + فوق الحد الأعلى، - تحت الأدنى
+                boolean limit = over != 0f || clamped == 0f || clamped == 1f;
+                if (limit && !atLimit) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                atLimit = limit;
+                value = clamped;
+                float a = Math.abs(over);
+                stretch = Math.signum(over) * MAX_STRETCH * (1f - 1f / (1f + a * 3f));
+                applyLook();
+                invalidate();
+                send(false);
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                send(true);
+                animateTo(0f, 0f, 460, new Spring(0.85f, 13f));
+                return true;
         }
         return true;
+    }
+
+    private void send(boolean force) {
+        if (listener == null) return;
+        long now = SystemClock.uptimeMillis();
+        if (!force && now - lastSent < 33) return;      // لا نكتب في النظام أكثر من ~30 مرة بالثانية
+        if (value == lastSentValue) return;
+        lastSent = now;
+        lastSentValue = value;
+        listener.onChange(value);
+    }
+
+    private void animateTo(final float tEngage, final float tStretch, long dur, android.view.animation.Interpolator it) {
+        if (anim != null) anim.cancel();
+        final float e0 = engage, s0 = stretch;
+        anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(dur);
+        anim.setInterpolator(it);
+        anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            public void onAnimationUpdate(ValueAnimator a) {
+                float f = (Float) a.getAnimatedValue();
+                engage = Math.max(0f, e0 + (tEngage - e0) * f);
+                stretch = s0 + (tStretch - s0) * f;
+                applyLook();
+                invalidate();
+            }
+        });
+        anim.start();
+    }
+
+    /** التكبير عند اللمس + التمدد المطاطي، بتحويلات فقط (بلا إعادة تخطيط) */
+    private void applyLook() {
+        float press = 1f + PRESS_SCALE * engage;
+        setPivotX(getWidth() / 2f);
+        setPivotY(stretch >= 0 ? getHeight() : 0f);   // يتمدد نحو جهة الدفع
+        setScaleX(press);
+        setScaleY(press * (1f + Math.abs(stretch)));
     }
 }

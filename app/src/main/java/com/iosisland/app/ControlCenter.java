@@ -486,7 +486,13 @@ public class ControlCenter {
         VerticalSlider sb = new VerticalSlider(ctx, Icons.SUN);
         sb.setValue(currentBrightness() / 255f);
         sb.setListener(new VerticalSlider.Listener() {
-            public void onChange(float v) { setBrightness(Math.round(v * 255)); }
+            private int last = -1;
+            public void onChange(float v) {
+                int b = Math.round(v * 255);
+                if (b == last) return;
+                last = b;
+                setBrightness(b);
+            }
         });
         LinearLayout.LayoutParams sbp = new LinearLayout.LayoutParams(U, U);
         sbp.setMargins(G, 0, 0, 0);
@@ -497,8 +503,12 @@ public class ControlCenter {
         VerticalSlider sv = new VerticalSlider(ctx, Icons.VOL);
         sv.setValue(am.getStreamVolume(AudioManager.STREAM_MUSIC) / (float) max);
         sv.setListener(new VerticalSlider.Listener() {
+            private int last = -1;
             public void onChange(float v) {
-                am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(v * max), 0);
+                int step = Math.round(v * max);
+                if (step == last) return;
+                last = step;
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0);
             }
         });
         LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(U, U);
