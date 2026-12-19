@@ -28,7 +28,13 @@ import android.provider.MediaStore;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.animation.Interpolator;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
@@ -47,7 +53,7 @@ public class ControlCenter {
     private static final int ORANGE = 0xFFFF9F0A;
     private static final int OFF = 0x4DFFFFFF;
     private static final int CARD = 0x40FFFFFF;
-    private static final int BARE = 0x00FFFFFF;
+    private static final int BARE = 0x2EFFFFFF;   // بلاطة مطفأة: زجاج خفيف (لمعة + حافة)
 
     private final Context ctx;
     private final WindowManager wm;
@@ -64,10 +70,24 @@ public class ControlCenter {
     private TextView battText, mTitle, mSub;
     private Icons mPlay;
     private View blur;
+    private float prog;                 // 0 = مغلق، 1 = مفتوح؛ كل الحركة (فتح/إغلاق/سحب) تمر من applyProgress
+    private ValueAnimator anim;
+    private boolean attached;
+    private boolean animStates;
+    private int tileR, cardR, panelW;
+    private float travel;               // مسافة الانزلاق بالبكسل (تُحسب مرة واحدة، لا في كل إطار)
 
     public ControlCenter(Context c, WindowManager w) {
         ctx = c;
         wm = w;
+        prewarm();
+    }
+
+    /** يجهّز خلفية التمويه في خيط جانبي كي لا يتعثر أول إطار عند الفتح */
+    private void prewarm() {
+        new Thread(new Runnable() {
+            public void run() { try { Util.blurredWallpaper(ctx); } catch (Throwable t) { } }
+        }).start();
     }
 
     public boolean isOpen() { return open; }
@@ -80,6 +100,8 @@ public class ControlCenter {
         if (open) return;
         open = true;
         askedWrite = false;
+        if (anim != null) { anim.cancel(); anim = null; }
+        removeRoot();
         try {
             build();
         } catch (Throwable t) {
@@ -92,50 +114,191 @@ public class ControlCenter {
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, FLAGS, PixelFormat.TRANSLUCENT);
         Util.cutout(l);
 
-        // مهم: الحالة الابتدائية تُضبط قبل إضافة النافذة، وإلا يظهر إطار كامل ثم يختفي (وميض).
-        // وأزلنا FLAG_BLUR_BEHIND: كان التمويه الحقيقي يبقى بكامل قوته حتى لحظة الإزالة ثم يختفي فجأة.
-        root.setAlpha(0f);
-        if (blur != null) blur.setAlpha(1f);
-        panel.setTranslationY(-dp(500));
-        for (int i = 0; i < panel.getChildCount(); i++) {
-            View c = panel.getChildAt(i);
-            c.setScaleX(0.9f);
-            c.setScaleY(0.9f);
-        }
+        // الحالة الابتدائية (شفاف تماماً) تُضبط قبل إضافة النافذة لتفادي وميض إطار كامل
+        applyProgress(0f);
         try {
             wm.addView(root, l);
+            attached = true;
         } catch (Throwable t) {
             open = false;
             Util.saveError(ctx, "CC.add", t);
             return;
         }
+        animStates = false;
         refresh();
+        animStates = true;
 
-        root.animate().alpha(1f).setDuration(220).start();
-        panel.animate().translationY(0).setDuration(450)
-                .setInterpolator(new DecelerateInterpolator(1.6f)).start();
-        for (int i = 0; i < panel.getChildCount(); i++) {
-            View c = panel.getChildAt(i);
-            c.animate().scaleX(1f).scaleY(1f).setStartDelay(i * 60).setDuration(380).start();
-        }
+        // فتح بنابض مخمّد خفيف: ينساب ويستقر بلا قفزة
+        animate(1f, new Spring(0.92f, 12f), 600, null);
     }
 
     public void close() {
         if (!open) return;
         open = false;
+        startClose();
+    }
+
+    private void startClose() {
         final View v = root;
-        panel.animate().translationY(-dp(500)).setDuration(220).start();
-        v.animate().alpha(0f).setDuration(170).withEndAction(new Runnable() {
-            public void run() {
-                try { wm.removeView(v); } catch (Exception e) { }
+        animate(0f, new Spring(0.99f, 10f), (long) (140 + 200 * c01(prog)), new Runnable() {
+            public void run() { if (root == v) removeRoot(); }
+        });
+    }
+
+    private void removeRoot() {
+        if (attached && root != null) {
+            try { wm.removeView(root); } catch (Exception e) { }
+        }
+        attached = false;
+        prewarm();
+    }
+
+    private static float c01(float x) { return x < 0f ? 0f : (x > 1f ? 1f : x); }
+
+    private void animate(final float to, Interpolator it, long dur, final Runnable end) {
+        if (anim != null) anim.cancel();
+        final float from = prog;
+        final ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
+        a.setInterpolator(it);
+        a.setDuration(dur);
+        a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            public void onAnimationUpdate(ValueAnimator va) {
+                applyProgress(from + (to - from) * (Float) va.getAnimatedValue());
             }
-        }).start();
+        });
+        a.addListener(new AnimatorListenerAdapter() {
+            boolean canceled;
+            public void onAnimationCancel(Animator x) { canceled = true; }
+            public void onAnimationEnd(Animator x) {
+                if (canceled) return;
+                applyProgress(to);
+                if (anim == a) anim = null;
+                if (end != null) end.run();
+            }
+        });
+        anim = a;
+        a.start();
+    }
+
+    /** نقطة الحركة الوحيدة: كل عناصر اللوحة تُشتق من قيمة واحدة p (0 مغلق ← 1 مفتوح) فتبقى الحركات متصلة وتتبع الإصبع. */
+    private void applyProgress(float p) {
+        prog = p;
+        if (panel == null) return;
+        panel.setTranslationY(-(1f - p) * travel);
+        float s = 0.92f + 0.08f * Math.max(-0.1f, Math.min(p, 1.04f));
+        panel.setScaleX(s);
+        panel.setScaleY(s);
+        panel.setAlpha(c01(p * 1.35f));
+        if (blur != null) blur.setAlpha(c01(p));
+        int n = panel.getChildCount();
+        for (int i = 0; i < n; i++) {
+            float d = 0.045f * i;
+            float lp = c01((p - d) / (1f - d));
+            View c = panel.getChildAt(i);
+            c.setAlpha(lp);
+            float cs = 0.94f + 0.06f * lp;
+            c.setScaleX(cs);
+            c.setScaleY(cs);
+        }
+    }
+
+    // ---- سحب للأعلى للإغلاق يتبع الإصبع
+    private final class Root extends FrameLayout {
+        private float downX, downY, baseY;
+        private boolean drag;
+        private VelocityTracker vt;
+        private final int slop = ViewConfiguration.get(ctx).getScaledTouchSlop();
+
+        Root(Context c) { super(c); }
+
+        private void track(MotionEvent e) {
+            if (vt == null) vt = VelocityTracker.obtain();
+            vt.addMovement(e);
+        }
+
+        private void reset() {
+            if (vt != null) { vt.recycle(); vt = null; }
+            drag = false;
+        }
+
+        private boolean wantsDrag(MotionEvent e) {
+            float dy = e.getRawY() - downY, dx = e.getRawX() - downX;
+            return open && dy < -slop && Math.abs(dy) > Math.abs(dx) * 1.2f;
+        }
+
+        private void begin(MotionEvent e) {
+            drag = true;
+            baseY = e.getRawY();
+            if (anim != null) { anim.cancel(); anim = null; }
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    reset();
+                    downX = e.getRawX();
+                    downY = e.getRawY();
+                    track(e);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    track(e);
+                    if (!drag && wantsDrag(e)) { begin(e); return true; }
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    reset();
+                    break;
+            }
+            return false;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    reset();
+                    downX = e.getRawX();
+                    downY = e.getRawY();
+                    track(e);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    track(e);
+                    if (!drag && wantsDrag(e)) begin(e);
+                    if (drag) {
+                        float d = e.getRawY() - baseY;           // سالب = للأعلى
+                        // للأعلى: 1:1 مع الإصبع، للأسفل: مقاومة مطاطية
+                        applyProgress(d < 0 ? 1f + d / travel : 1f + d / (travel * 6f));
+                        return true;
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (drag) {
+                        track(e);
+                        vt.computeCurrentVelocity(1000);
+                        float vy = vt.getYVelocity();
+                        boolean cancel = e.getActionMasked() == MotionEvent.ACTION_CANCEL;
+                        reset();
+                        if (!cancel && (prog < 0.55f || vy < -800)) {
+                            open = false;
+                            startClose();
+                        } else {
+                            animate(1f, new Spring(0.88f, 12f), 520, null);
+                        }
+                        return true;
+                    }
+                    reset();
+                    break;
+            }
+            return super.onTouchEvent(e);
+        }
     }
 
     // ------------------------------------------------------------ بناء الواجهة
 
     private void build() {
-        root = new FrameLayout(ctx);
+        root = new Root(ctx);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         root.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { close(); }
@@ -155,12 +318,18 @@ public class ControlCenter {
         miniGap = Math.round(0.0125f * screenW);
         final int topGap = Math.max(dp(6), Math.round(0.15f * screenH) - Util.statusBarHeight(ctx) - dp(10) - dp(44));
         final int W2 = 2 * U + G;
+        tileR = Math.round(0.34f * U);
+        cardR = Math.round(tileR * 1.3f);
+        panelW = screenW - 2 * M;
+        travel = dp(220);
 
         panel = new LinearLayout(ctx);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { }
         });
+        panel.setPivotX(panelW / 2f);
+        panel.setPivotY(dp(30));
         FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(-1, -2);
         pl.setMargins(M, Util.statusBarHeight(ctx) + dp(10), M, 0);
         root.addView(panel, pl);
@@ -382,7 +551,7 @@ public class ControlCenter {
 
     private FrameLayout square(int icon) {
         FrameLayout f = new FrameLayout(ctx);
-        f.setBackground(Util.round(BARE, dp(40)));
+        f.setBackground(new Glass(tileR, BARE, 1f));
         Icons i = new Icons(ctx, icon, Color.WHITE);
         i.setTag("ic");
         f.addView(i, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
@@ -390,7 +559,7 @@ public class ControlCenter {
     }
 
     private void squareState(FrameLayout f, boolean on) {
-        f.setBackground(Util.round(on ? 0xFFFFFFFF : BARE, dp(40)));
+        glass(f, on ? 0xFFFFFFFF : BARE, on ? 0f : 1f, tileR);
         View ic = f.findViewWithTag("ic");
         if (ic instanceof Icons) ((Icons) ic).setColor(on ? 0xFF1C1C1E : Color.WHITE);
     }
@@ -406,7 +575,7 @@ public class ControlCenter {
         LinearLayout t = new LinearLayout(ctx);
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setPadding(dp(14), 0, dp(10), 0);
-        t.setBackground(Util.round(BARE, dp(40)));
+        t.setBackground(new Glass(tileR, BARE, 1f));
         Icons i = new Icons(ctx, icon, Color.WHITE);
         i.setTag("ic");
         t.addView(i, new LinearLayout.LayoutParams(dp(26), dp(26)));
@@ -481,13 +650,13 @@ public class ControlCenter {
 
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(ctx);
-        c.setBackground(Util.round(CARD, dp(28)));
+        c.setBackground(new Glass(cardR, CARD, 1f));
         return c;
     }
 
     private FrameLayout circle(int icon) {
         FrameLayout f = new FrameLayout(ctx);
-        f.setBackground(Util.oval(OFF));
+        f.setBackground(new Glass(-1f, OFF, 1f));
         Icons i = new Icons(ctx, icon, Color.WHITE);
         i.setTag("ic");
         f.addView(i, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
@@ -496,7 +665,7 @@ public class ControlCenter {
 
     private FrameLayout miniCircle(int icon) {
         FrameLayout f = new FrameLayout(ctx);
-        f.setBackground(Util.oval(OFF));
+        f.setBackground(new Glass(-1f, OFF, 1f));
         Icons i = new Icons(ctx, icon, Color.WHITE);
         i.setTag("ic");
         f.addView(i, new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
@@ -505,7 +674,7 @@ public class ControlCenter {
 
     private FrameLayout headCircle(int icon) {
         FrameLayout f = new FrameLayout(ctx);
-        f.setBackground(Util.oval(0x33FFFFFF));
+        f.setBackground(new Glass(-1f, 0x33FFFFFF, 1f));
         f.addView(new Icons(ctx, icon, Color.WHITE), new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
         return f;
     }
@@ -521,7 +690,7 @@ public class ControlCenter {
         LinearLayout t = new LinearLayout(ctx);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(Util.round(BARE, dp(40)));
+        t.setBackground(new Glass(tileR, BARE, 1f));
         Icons i = new Icons(ctx, icon, Color.WHITE);
         i.setTag("ic");
         t.addView(i, new LinearLayout.LayoutParams(dp(26), dp(26)));
@@ -538,7 +707,14 @@ public class ControlCenter {
         return t;
     }
 
+    private void glass(View v, int fill, float sheen, float radius) {
+        android.graphics.drawable.Drawable d = v.getBackground();
+        if (d instanceof Glass) ((Glass) d).set(fill, sheen, animStates);
+        else v.setBackground(new Glass(radius, fill, sheen));
+    }
+
     private void on(View v, final Runnable r) {
+        Touch.press(v);
         v.setOnClickListener(new View.OnClickListener() {
             public void onClick(View x) {
                 x.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
@@ -562,11 +738,11 @@ public class ControlCenter {
     }
 
     private void circleState(FrameLayout v, boolean on, int color) {
-        v.setBackground(Util.oval(on ? color : OFF));
+        glass(v, on ? color : OFF, on ? 0.3f : 1f, -1f);
     }
 
     private void tileState(LinearLayout v, boolean on) {
-        v.setBackground(Util.round(on ? 0xFFFFFFFF : BARE, dp(40)));
+        glass(v, on ? 0xFFFFFFFF : BARE, on ? 0f : 1f, tileR);
         int c = on ? Color.BLACK : Color.WHITE;
         View ic = v.findViewWithTag("ic");
         if (ic instanceof Icons) ((Icons) ic).setColor(c);

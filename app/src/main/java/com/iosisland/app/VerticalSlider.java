@@ -30,6 +30,7 @@ public class VerticalSlider extends View {
         this.icon = new Icons(c, iconType, 0xFF8E8E93);
         bg.setColor(0x40FFFFFF);
         fill.setColor(0xF2FFFFFF);
+        setBackground(new Glass(Util.dp(c, 26), 0x40FFFFFF, 1f));
     }
 
     public void setListener(Listener l) { listener = l; }
@@ -45,7 +46,6 @@ public class VerticalSlider extends View {
         float h = getHeight();
         float r = Math.min(Util.dp(getContext(), 26), Math.min(w, h) / 2f);
         rf.set(0, 0, w, h);
-        c.drawRoundRect(rf, r, r, bg);
         c.save();
         clip.reset();
         clip.addRoundRect(rf, r, r, Path.Direction.CW);

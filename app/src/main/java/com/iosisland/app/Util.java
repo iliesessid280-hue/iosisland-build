@@ -132,7 +132,7 @@ public class Util {
     public static android.graphics.drawable.Drawable blurredWallpaper(Context c) {
         try {
             long now = System.currentTimeMillis();
-            if (blurCache != null && now - blurTime < 60000) return blurCache;
+            if (blurCache != null && now - blurTime < 600000) return blurCache;
             android.graphics.drawable.Drawable wp = wallpaper(c);
             if (wp == null) return null;
             int dw = c.getResources().getDisplayMetrics().widthPixels;
