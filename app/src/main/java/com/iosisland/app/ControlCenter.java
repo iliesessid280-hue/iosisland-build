@@ -129,7 +129,7 @@ public class ControlCenter {
         animStates = true;
 
         // فتح بنابض مخمّد خفيف: ينساب ويستقر بلا قفزة
-        animate(1f, new Spring(0.92f, 12f), 600, null);
+        runAnim(1f, new Spring(0.92f, 12f), 600, null);
     }
 
     public void close() {
@@ -140,7 +140,7 @@ public class ControlCenter {
 
     private void startClose() {
         final View v = root;
-        animate(0f, new Spring(0.99f, 10f), (long) (140 + 200 * c01(prog)), new Runnable() {
+        runAnim(0f, new Spring(0.99f, 10f), (long) (140 + 200 * c01(prog)), new Runnable() {
             public void run() { if (root == v) removeRoot(); }
         });
     }
@@ -155,7 +155,7 @@ public class ControlCenter {
 
     private static float c01(float x) { return x < 0f ? 0f : (x > 1f ? 1f : x); }
 
-    private void animate(final float to, Interpolator it, long dur, final Runnable end) {
+    private void runAnim(final float to, Interpolator it, long dur, final Runnable end) {
         if (anim != null) anim.cancel();
         final float from = prog;
         final ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
@@ -284,7 +284,7 @@ public class ControlCenter {
                             open = false;
                             startClose();
                         } else {
-                            animate(1f, new Spring(0.88f, 12f), 520, null);
+                            runAnim(1f, new Spring(0.88f, 12f), 520, null);
                         }
                         return true;
                     }
