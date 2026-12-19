@@ -75,11 +75,15 @@ public class ControlCenter {
     private boolean attached;
     private boolean animStates;
     private int tileR, cardR, panelW;
+    private final GlassFx fx;
+    private boolean blurOn;
+    private int strikes;                // مرات رُصد فيها بطء أثناء التمويه (للتعطيل التلقائي)
     private float travel;               // مسافة الانزلاق بالبكسل (تُحسب مرة واحدة، لا في كل إطار)
 
     public ControlCenter(Context c, WindowManager w) {
         ctx = c;
         wm = w;
+        fx = new GlassFx(Util.dp(c, 3));
         prewarm();
     }
 
@@ -102,6 +106,8 @@ public class ControlCenter {
         askedWrite = false;
         if (anim != null) { anim.cancel(); anim = null; }
         removeRoot();
+        fx.forget();
+        blurOn = GlassFx.supported() && Util.prefs(ctx).getBoolean("ccBlur", true);
         try {
             build();
         } catch (Throwable t) {
@@ -145,6 +151,18 @@ public class ControlCenter {
         });
     }
 
+    /** حماية الأداء: إن تكرر البطء (أقل من ~30 إطاراً/ث) مع التمويه نوقفه تلقائياً؛ الحركة الأساسية تبقى كما هي. */
+    private void judgeBlur(int slowFrames) {
+        if (slowFrames >= 5) strikes++;
+        else if (slowFrames == 0 && strikes > 0) strikes--;
+        if (strikes >= 2) {
+            blurOn = false;
+            strikes = 0;
+            Util.prefs(ctx).edit().putBoolean("ccBlur", false).putBoolean("ccBlurAuto", true).apply();
+            if (panel != null) fx.set(panel, 0);
+        }
+    }
+
     private void removeRoot() {
         if (attached && root != null) {
             try { wm.removeView(root); } catch (Exception e) { }
@@ -158,12 +176,18 @@ public class ControlCenter {
     private void runAnim(final float to, Interpolator it, long dur, final Runnable end) {
         if (anim != null) anim.cancel();
         final float from = prog;
+        final boolean measured = blurOn;
+        final int[] slow = new int[2];       // [0]=عدد الإطارات البطيئة، [1]=عدد التحديثات
+        final long[] lastT = new long[1];
         final ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
         a.setInterpolator(it);
         a.setDuration(dur);
         a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             public void onAnimationUpdate(ValueAnimator va) {
                 applyProgress(from + (to - from) * (Float) va.getAnimatedValue());
+                long now = System.nanoTime();
+                if (slow[1]++ >= 2 && lastT[0] != 0 && (now - lastT[0]) > 34000000L) slow[0]++;
+                lastT[0] = now;
             }
         });
         a.addListener(new AnimatorListenerAdapter() {
@@ -173,6 +197,7 @@ public class ControlCenter {
                 if (canceled) return;
                 applyProgress(to);
                 if (anim == a) anim = null;
+                if (measured) judgeBlur(slow[0]);
                 if (end != null) end.run();
             }
         });
@@ -190,6 +215,10 @@ public class ControlCenter {
         panel.setScaleY(s);
         panel.setAlpha(c01(p * 1.35f));
         if (blur != null) blur.setAlpha(c01(p));
+        if (blurOn && panel.isHardwareAccelerated()) {
+            // ضبابي عند p منخفض، حاد قبل الاستقرار؛ خطوات قليلة مخزّنة مسبقاً
+            fx.set(panel, Math.round(c01((1f - p) / 0.75f) * GlassFx.LEVELS));
+        }
         int n = panel.getChildCount();
         for (int i = 0; i < n; i++) {
             float d = 0.045f * i;
@@ -423,13 +452,13 @@ public class ControlCenter {
         LinearLayout mtop = new LinearLayout(ctx);
         mtop.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout art = new FrameLayout(ctx);
-        art.setBackground(Util.round(0x33FFFFFF, dp(10)));
+        art.setBackground(new Glass(dp(10), 0x33FFFFFF, 1f));
         art.addView(new Icons(ctx, Icons.MUSIC, 0x99FFFFFF), new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
         mtop.addView(art, new LinearLayout.LayoutParams(dp(40), dp(40)));
         View ms = new View(ctx);
         mtop.addView(ms, new LinearLayout.LayoutParams(0, 1, 1f));
         FrameLayout cast = new FrameLayout(ctx);
-        cast.setBackground(Util.oval(0x33FFFFFF));
+        cast.setBackground(new Glass(-1f, 0x33FFFFFF, 1f));
         cast.addView(new Icons(ctx, Icons.MIRROR, Color.WHITE), new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
         mtop.addView(cast, new LinearLayout.LayoutParams(miniD, miniD));
         media.addView(mtop, new LinearLayout.LayoutParams(-1, dp(40)));

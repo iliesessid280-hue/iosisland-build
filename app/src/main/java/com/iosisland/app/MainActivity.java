@@ -311,6 +311,17 @@ public class MainActivity extends Activity {
         fn.setPadding(dp(16), dp(4), dp(16), dp(10));
         g3.addView(fn);
 
+        // ---------- مركز التحكم: تمويه الحركة
+        LinearLayout gcc = group(root, "مركز التحكم");
+        String blurSub;
+        if (!GlassFx.supported()) blurSub = "غير مدعوم على هذا الإصدار من أندرويد (يلزم 12 أو أحدث)";
+        else if (Util.prefs(this).getBoolean("ccBlurAuto", false) && !Util.prefs(this).getBoolean("ccBlur", true))
+            blurSub = "عُطّل تلقائياً بسبب بطء الأداء. فعّله لإعادة المحاولة";
+        else blurSub = "تمويه ينجلي أثناء الفتح والإغلاق. أوقفه إن شعرت ببطء";
+        switchRow(gcc, PURPLE, Icons.GRID, "تمويه حركي لمركز التحكم", blurSub, "ccBlur", true, new Runnable() {
+            public void run() { Util.prefs(MainActivity.this).edit().putBoolean("ccBlurAuto", false).apply(); }
+        });
+
         // ---------- 4) الإشعارات
         LinearLayout g4 = group(root, "الإشعارات");
         switchRow(g4, RED, Icons.BELL, "إخفاء إشعارات النظام الأصلية",
