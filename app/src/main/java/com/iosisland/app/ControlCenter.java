@@ -353,6 +353,9 @@ public class ControlCenter {
         travel = dp(220);
 
         panel = new LinearLayout(ctx);
+        // المنزلقان يكبران عند اللمس ويتمددان عند الحد؛ بدون هذا يقصّ الأب (panel/block) حوافهما الخارجية
+        panel.setClipChildren(false);
+        panel.setClipToPadding(false);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { }
@@ -501,6 +504,8 @@ public class ControlCenter {
         final int SH = 2 * U + G;
         LinearLayout block = new LinearLayout(ctx);
         block.setOrientation(LinearLayout.HORIZONTAL);
+        block.setClipChildren(false);
+        block.setClipToPadding(false);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, SH);
         blp.setMargins(0, G, 0, 0);
         block.setLayoutParams(blp);

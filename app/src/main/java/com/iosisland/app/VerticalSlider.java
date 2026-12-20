@@ -47,6 +47,7 @@ public class VerticalSlider extends View {
     private final RectF rf = new RectF();
     private final Path clip = new Path();
     private final float glowH;
+    private float radius;
 
     public VerticalSlider(Context c, int iconType) {
         super(c);
@@ -65,6 +66,11 @@ public class VerticalSlider extends View {
 
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
+        // مسار القص يُبنى مرة واحدة هنا (نفس نصف قطر خلفية الزجاج) بدل إعادة بنائه في كل إطار
+        radius = Math.min(Util.dp(getContext(), 26), Math.min(w, h) / 2f);
+        rf.set(0, 0, w, h);
+        clip.reset();
+        clip.addRoundRect(rf, radius, radius, Path.Direction.CW);
         glowP.setShader(new LinearGradient(0, 0, 0, glowH, 0x70FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
     }
 
@@ -81,12 +87,8 @@ public class VerticalSlider extends View {
 
         float w = getWidth();
         float h = getHeight();
-        float r = Math.min(Util.dp(getContext(), 26), Math.min(w, h) / 2f);
-        rf.set(0, 0, w, h);
         float top = h * (1f - shown);
         c.save();
-        clip.reset();
-        clip.addRoundRect(rf, r, r, Path.Direction.CW);
         c.clipPath(clip);
         c.drawRect(0, top, w, h, fill);
         // توهج خفيف عند حافة التعبئة أثناء اللمس فقط
