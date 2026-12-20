@@ -67,27 +67,44 @@ public class Util {
     }
 
     // ---------------- خلفية يختارها المستخدم (أندرويد يمنع قراءة خلفية النظام) ----------------
-    private static android.graphics.drawable.Drawable wpCache;
-    private static long wpStamp;
+    // نخزّن البت ماب فقط، ونُرجع في كل نداء Drawable جديداً يشاركه: الحدود (setBounds) خاصة بكل Drawable،
+    // فلا يغيّرها خيط خلفي (التمويه/العدسة) أثناء رسم ImageView لنفس الصورة (كان سبب وميض الخلفية)
+    private static volatile android.graphics.Bitmap wpBmp;
+    private static volatile long wpStamp;
+    private static volatile android.graphics.Bitmap sysBmp;
+    private static volatile long sysTime;
 
     public static java.io.File wpFile(Context c) { return new java.io.File(c.getFilesDir(), "wallpaper.jpg"); }
 
-    /** الخلفية المختارة من التطبيق، وإلا خلفية النظام إن سُمح بقراءتها، وإلا null */
+    /** الخلفية المختارة من التطبيق، وإلا خلفية النظام إن سُمح بقراءتها، وإلا null. كل نداء يُعيد Drawable مستقلاً. */
     public static android.graphics.drawable.Drawable wallpaper(Context c) {
         try {
             java.io.File f = wpFile(c);
             if (f.exists()) {
-                if (wpCache != null && wpStamp == f.lastModified()) return wpCache;
-                android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath());
-                if (b != null) {
-                    wpCache = new android.graphics.drawable.BitmapDrawable(c.getResources(), b);
-                    wpStamp = f.lastModified();
-                    return wpCache;
+                android.graphics.Bitmap b = wpBmp;
+                if (b == null || b.isRecycled() || wpStamp != f.lastModified()) {
+                    b = android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath());
+                    if (b != null) {
+                        wpBmp = b;
+                        wpStamp = f.lastModified();
+                    }
                 }
+                if (b != null) return new android.graphics.drawable.BitmapDrawable(c.getResources(), b);
             }
         } catch (Throwable t) { }
         try {
-            return android.app.WallpaperManager.getInstance(c).getDrawable();
+            long now = System.currentTimeMillis();
+            android.graphics.Bitmap sb = sysBmp;
+            if (sb != null && !sb.isRecycled() && now - sysTime < 300000) {
+                return new android.graphics.drawable.BitmapDrawable(c.getResources(), sb);
+            }
+            android.graphics.drawable.Drawable d = android.app.WallpaperManager.getInstance(c).getDrawable();
+            if (d instanceof android.graphics.drawable.BitmapDrawable) {
+                sysBmp = ((android.graphics.drawable.BitmapDrawable) d).getBitmap();
+                sysTime = now;
+                return new android.graphics.drawable.BitmapDrawable(c.getResources(), sysBmp);
+            }
+            return d;
         } catch (Throwable t) { return null; }
     }
 
@@ -110,8 +127,9 @@ public class Util {
             java.io.FileOutputStream out = new java.io.FileOutputStream(wpFile(c));
             b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out);
             out.close();
-            wpCache = null;
-            blurCache = null;
+            wpBmp = null;
+            sysBmp = null;
+            blurBmp = null;
             return true;
         } catch (Throwable t) {
             saveError(c, "Wallpaper", t);
@@ -121,18 +139,20 @@ public class Util {
 
     public static void clearWallpaper(Context c) {
         try { wpFile(c).delete(); } catch (Throwable t) { }
-        wpCache = null;
-        blurCache = null;
+        wpBmp = null;
+        sysBmp = null;
+        blurBmp = null;
     }
 
-    private static android.graphics.drawable.Drawable blurCache;
+    private static volatile android.graphics.Bitmap blurBmp;
     private static long blurTime;
 
     /** خلفية الهاتف مموّهة بشكل رخيص (تصغير شديد ثم تكبير بفلتر) — تناسب المعالجات الضعيفة. null إن تعذّرت القراءة. */
     public static android.graphics.drawable.Drawable blurredWallpaper(Context c) {
         try {
             long now = System.currentTimeMillis();
-            if (blurCache != null && now - blurTime < 600000) return blurCache;
+            android.graphics.Bitmap cached = blurBmp;
+            if (cached != null && !cached.isRecycled() && now - blurTime < 600000) return blurDrawable(c, cached);
             android.graphics.drawable.Drawable wp = wallpaper(c);
             if (wp == null) return null;
             int dw = c.getResources().getDisplayMetrics().widthPixels;
@@ -147,12 +167,17 @@ public class Util {
             wp.setBounds((sw - w2) / 2, (sh - h2) / 2, (sw - w2) / 2 + w2, (sh - h2) / 2 + h2);
             wp.draw(cv);
             boxBlur(small, 4, 3);
-            android.graphics.drawable.BitmapDrawable bd = new android.graphics.drawable.BitmapDrawable(c.getResources(), small);
-            bd.setFilterBitmap(true);
-            blurCache = bd;
+            blurBmp = small;
             blurTime = now;
-            return bd;
+            return blurDrawable(c, small);
         } catch (Throwable t) { return null; }
+    }
+
+    /** Drawable مستقل لكل مستعمل (حدوده خاصة به) فوق نفس البت ماب المموّه */
+    private static android.graphics.drawable.Drawable blurDrawable(Context c, android.graphics.Bitmap b) {
+        android.graphics.drawable.BitmapDrawable bd = new android.graphics.drawable.BitmapDrawable(c.getResources(), b);
+        bd.setFilterBitmap(true);
+        return bd;
     }
 
     /** يضبط خلفية النظام بنفس الصورة (اختياري، يحتاج SET_WALLPAPER) */

@@ -48,6 +48,9 @@ public class NoticeCenter {
     private LinearLayout col;
     private boolean open;
     private boolean expanded;
+    private View bg, scrim;
+    private float prog;
+    private android.animation.ValueAnimator anim;
 
     public NoticeCenter(Context c, WindowManager w) {
         ctx = c;
@@ -102,22 +105,30 @@ public class NoticeCenter {
             public void onClick(View v) { close(); }
         });
 
-        // الخلفية: صورة الهاتف المختارة أو تدرج
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF0F0C29, 0xFF302B63, 0xFF24243E}));
-        android.graphics.drawable.Drawable wp = Util.wallpaper(ctx);
-        if (wp != null) {
+        // الخلفية: طبقة واحدة (صورة الهاتف مموّهة، وإلا تدرج) + غشاء. لا خلفية على root نفسه:
+        // كل الطبقات تبدأ شفافة وتظهر معاً بتقدّم واحد، فلا يُرى أي إطار وسيط (تدرج أو صورة ناقصة)
+        bg = null;
+        android.graphics.drawable.Drawable wp = Util.blurredWallpaper(ctx);
+        if (wp instanceof android.graphics.drawable.BitmapDrawable) {
             ImageView wpv = new ImageView(ctx);
             wpv.setScaleType(ImageView.ScaleType.CENTER_CROP);
             wpv.setImageDrawable(wp);
-            root.addView(wpv, new FrameLayout.LayoutParams(-1, -1));
+            wpv.setBackgroundColor(avgColor(((android.graphics.drawable.BitmapDrawable) wp).getBitmap()));
+            bg = wpv;
+        } else {
+            View g = new View(ctx);
+            g.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xFF0F0C29, 0xFF302B63, 0xFF24243E}));
+            bg = g;
         }
-        View scrim = new View(ctx);
+        root.addView(bg, new FrameLayout.LayoutParams(-1, -1));
+        scrim = new View(ctx);
         scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0x22000000, 0x22000000, 0x88000000}));
         root.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
 
         content = new FrameLayout(ctx);
+        content.setHasOverlappingRendering(false);      // الشفافية على الأبناء مباشرة بلا طبقة بحجم الشاشة
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
 
         // التاريخ والساعة (نفس شاشة القفل)
@@ -195,10 +206,10 @@ public class NoticeCenter {
         WindowManager.LayoutParams l = new WindowManager.LayoutParams(-1, -1,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, FLAGS, PixelFormat.TRANSLUCENT);
         Util.cutout(l);
-        // مهم: نضبط الحالة الابتدائية (شفاف) قبل إضافة النافذة، وإلا يظهر إطار كامل للخلفية ثم يختفي (وميض)
-        content.setTranslationY(-dp(500));
-        content.setAlpha(0f);
-        root.setAlpha(0f);
+        // مهم: كل الطبقات تبدأ شفافة (تقدّم 0) قبل إضافة النافذة، وإلا يظهر إطار كامل ثم يختفي (وميض)
+        if (anim != null) { anim.cancel(); anim = null; }      // إن كان إغلاق سابق جارياً يُزال جذره الآن
+        prog = 0f;
+        applyProgress(0f);
         try {
             wm.addView(root, l);
         } catch (Throwable t) {
@@ -208,22 +219,75 @@ public class NoticeCenter {
         }
         rebuild();
 
-        // الدخول: كل الشاشة تنزل من الأعلى (مثل سحب مركز الإشعارات في iOS)
-        root.animate().alpha(1f).setDuration(220).start();
-        content.animate().translationY(0).alpha(1f).setDuration(380)
-                .setInterpolator(new DecelerateInterpolator(1.8f)).start();
+        // نبدأ الحركة بعد أول رسم فعلي (الإطار الأول يحمل كلفة التخطيط ورفع الصورة؛ لو بدأنا قبله لقفز التقدّم)
+        final View r0 = root;
+        r0.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            public boolean onPreDraw() {
+                r0.getViewTreeObserver().removeOnPreDrawListener(this);
+                r0.postOnAnimation(new Runnable() {
+                    public void run() { if (open && root == r0) runAnim(1f, new DecelerateInterpolator(1.8f), 380, null); }
+                });
+                return true;
+            }
+        });
     }
 
     public void close() {
         if (!open) return;
         open = false;
         final View v = root;
-        content.animate().translationY(-dp(500)).alpha(0f).setDuration(200).start();
-        v.animate().alpha(0f).setDuration(170).withEndAction(new Runnable() {
-            public void run() {
-                try { wm.removeView(v); } catch (Exception e) { }
+        runAnim(0f, new android.view.animation.AccelerateDecelerateInterpolator(), 240, v);
+    }
+
+    // ------------------------------------------------------------ حركة موحّدة
+    // تقدّم واحد 0..1 يحرّك الخلفية والغشاء والمحتوى معاً (بدلاً من أربع حركات منفصلة بمدد مختلفة)
+
+    private static float c01(float x) { return x < 0f ? 0f : (x > 1f ? 1f : x); }
+
+    private void applyProgress(float p) {
+        prog = p;
+        if (bg != null) bg.setAlpha(c01(p * 1.8f));
+        if (scrim != null) scrim.setAlpha(c01(p * 1.8f));
+        if (content != null) {
+            content.setTranslationY(-(1f - p) * dp(500));
+            content.setAlpha(c01(p * 1.6f));
+        }
+    }
+
+    /** يحرّك التقدّم إلى الهدف؛ removeView (إن وُجد) يُزال من النافذة عند النهاية أو الإلغاء */
+    private void runAnim(final float to, android.animation.TimeInterpolator ip, long dur, final View removeView) {
+        if (anim != null) { anim.cancel(); anim = null; }
+        final android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(prog, to);
+        va.setDuration(dur);
+        va.setInterpolator(ip);
+        va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+            public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                applyProgress((Float) a.getAnimatedValue());
             }
-        }).start();
+        });
+        if (removeView != null) {
+            va.addListener(new android.animation.AnimatorListenerAdapter() {
+                private boolean done;
+                private void fin() {
+                    if (done) return;
+                    done = true;
+                    try { wm.removeView(removeView); } catch (Exception e) { }
+                }
+                public void onAnimationEnd(android.animation.Animator a) { fin(); }
+                public void onAnimationCancel(android.animation.Animator a) { fin(); }
+            });
+        }
+        anim = va;
+        va.start();
+    }
+
+    private static int avgColor(android.graphics.Bitmap b) {
+        try {
+            android.graphics.Bitmap one = android.graphics.Bitmap.createScaledBitmap(b, 1, 1, true);
+            int c = one.getPixel(0, 0);
+            if (one != b) one.recycle();
+            return c | 0xFF000000;
+        } catch (Throwable t) { return 0xFF1C1C24; }
     }
 
     /** يُستدعى عند وصول إشعار جديد أو حذفه أثناء فتح اللوحة */
