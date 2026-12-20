@@ -127,8 +127,10 @@ public class NoticeCenter {
                 new int[]{0x22000000, 0x22000000, 0x88000000}));
         root.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
 
-        content = new FrameLayout(ctx);
-        content.setHasOverlappingRendering(false);      // الشفافية على الأبناء مباشرة بلا طبقة بحجم الشاشة
+        content = new FrameLayout(ctx) {
+            @Override
+            public boolean hasOverlappingRendering() { return false; }    // الشفافية على الأبناء مباشرة بلا طبقة بحجم الشاشة
+        };
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
 
         // التاريخ والساعة (نفس شاشة القفل)
