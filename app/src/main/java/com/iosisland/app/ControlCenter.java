@@ -102,6 +102,7 @@ public class ControlCenter {
     private TextView battText, mTitle, mSub;
     private Icons mPlay;
     private View blur;
+    private String bgMode = "blur";      // blur | clear | solid | transparent
     private float prog;                 // 0 = مغلق، 1 = مفتوح؛ كل الحركة (فتح/إغلاق/سحب) تمر من applyProgress
     private ValueAnimator anim;
     private boolean attached;
@@ -160,8 +161,10 @@ public class ControlCenter {
         if (anim != null) { anim.cancel(); anim = null; }
         removeRoot();
         fx.forget();
+        bgMode = Util.prefs(ctx).getString("ccBg", "blur");
         blurOn = GlassFx.supported() && Util.prefs(ctx).getBoolean("ccBlur", true);
-        lensOn = GlassLens.supported() && GlassLens.ready && Util.prefs(ctx).getBoolean("ccLens", true);
+        // العدسة تفترض أن ما حول الزجاج هو الخلفية المموّهة نفسها؛ في الأنماط الأخرى كانت ستظهر حافة فاصلة، فتُتخطى هناك فقط (التفضيل نفسه لا يتغير)
+        lensOn = GlassLens.supported() && GlassLens.ready && "blur".equals(bgMode) && Util.prefs(ctx).getBoolean("ccLens", true);
         GlassLens.active = lensOn;
         if (lensOn && !trialPassed && !lensTrial) {
             lensTrial = true;
@@ -431,8 +434,14 @@ public class ControlCenter {
                     GlassTheme.compute(((android.graphics.drawable.BitmapDrawable) d).getBitmap());
             } catch (Throwable t) { }
         }
-        blur = Util.blurLayer(ctx, GlassTheme.dim);
-        root.addView(blur, new FrameLayout.LayoutParams(-1, -1));
+        blur = null;
+        if ("clear".equals(bgMode)) blur = Util.sharpLayer(ctx, GlassTheme.dim);
+        else if ("solid".equals(bgMode)) {
+            blur = new View(ctx);
+            blur.setBackgroundColor(0xFF1C1C24);
+        } else if (!"transparent".equals(bgMode)) blur = Util.blurLayer(ctx, GlassTheme.dim);
+        // «شفافة»: لا طبقة خلفية إطلاقاً، فيظهر ما تحت النافذة كما يرسمه النظام
+        if (blur != null) root.addView(blur, new FrameLayout.LayoutParams(-1, -1));
 
         // قياسات مأخوذة من لقطة الآيفون (عرض 720px)، كنسب من عرض الشاشة:
         // هامش 71px، بلاطة 122px، فراغ 30px، دائرة الاتصال 98px، دائرة صغيرة 46px

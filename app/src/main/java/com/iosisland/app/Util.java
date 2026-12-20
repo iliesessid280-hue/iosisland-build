@@ -205,6 +205,17 @@ public class Util {
     }
 
     /** طبقة خلفية مموّهة مع تعتيم، جاهزة لوضعها خلف مركز التحكم والإشعارات */
+    /** خلفية مركز التحكم بنمط «واضحة»: الصورة الأصلية بدقتها الكاملة (بدون تصغير ولا تمويه) + نفس التعتيم التكيفي */
+    public static View sharpLayer(Context c, int darkAlpha) {
+        android.widget.ImageView iv = new android.widget.ImageView(c);
+        iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        android.graphics.drawable.Drawable d = wallpaper(c);
+        if (d != null) iv.setImageDrawable(d);
+        iv.setBackgroundColor(d != null ? 0x00000000 : 0xFF1C1B2E);
+        iv.setColorFilter(darkAlpha << 24, android.graphics.PorterDuff.Mode.SRC_OVER);
+        return iv;
+    }
+
     public static View blurLayer(Context c, int darkAlpha) {
         android.widget.ImageView iv = new android.widget.ImageView(c);
         iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);

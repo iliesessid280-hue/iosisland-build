@@ -12,7 +12,9 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.animation.ValueAnimator;
 import android.os.Bundle;
+import android.view.ViewGroup;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.InputType;
@@ -243,8 +245,40 @@ public class MainActivity extends Activity {
             }
         });
 
+        // ---------- أقسام قابلة للطي (الإعدادات الأصلية كلها داخلها، بنفس المفاتيح)
+        LinearLayout secLook = section(root, "المظهر والخلفية", "look", true);
+        LinearLayout secGlass = section(root, "تأثيرات الزجاج (Liquid Glass)", "glass", false);
+        LinearLayout secCc = section(root, "مركز التحكم", "cc", false);
+        LinearLayout secPerf = section(root, "الأداء والحركة", "perf", false);
+        LinearLayout secOther = section(root, "إعدادات أخرى", "other", false);
+
+        // ---------- نمط خلفية مركز التحكم (أربعة أوضاع متنافية، تُقرأ عند كل فتح)
+        LinearLayout gbg = group(secLook, "نمط خلفية مركز التحكم");
+        final String[] bgKeys = {"blur", "clear", "solid", "transparent"};
+        String[] bgNames = {"مشوشة", "واضحة", "بدون خلفية", "شفافة"};
+        String[] bgSubs = {"خلفية الشاشة مع تمويه", "خلفية الشاشة بدقتها الكاملة دون تمويه",
+                "لون موحد بدل الصورة", "بلا خلفية؛ يظهر ما خلف مركز التحكم مباشرة"};
+        final TextView[] bgMarks = new TextView[4];
+        String curBg = Util.prefs(this).getString("ccBg", "blur");
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            TextView[] so = new TextView[1];
+            LinearLayout r = rowBase(BLUE, Icons.GRID, bgNames[i], bgSubs[i], so);
+            bgMarks[i] = text("✓", 20, 0xFF007AFF, true);
+            bgMarks[i].setVisibility(bgKeys[i].equals(curBg) ? View.VISIBLE : View.INVISIBLE);
+            r.addView(bgMarks[i]);
+            r.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    Util.prefs(MainActivity.this).edit().putString("ccBg", bgKeys[idx]).commit();
+                    for (int k = 0; k < 4; k++) bgMarks[k].setVisibility(k == idx ? View.VISIBLE : View.INVISIBLE);
+                }
+            });
+            gbg.addView(r, new LinearLayout.LayoutParams(-1, -2));
+            if (i < 3) line(gbg);
+        }
+
         // ---------- 2) المظهر
-        LinearLayout g2 = group(root, "المظهر");
+        LinearLayout g2 = group(secLook, "المظهر");
         final TextView[] wpSub = new TextView[1];
         wpSub[0] = row(g2, PINK, Icons.SUN, "خلفية القفل ومركز التحكم والإشعارات", "", new View.OnClickListener() {
             public void onClick(View v) { pickWallpaper(); }
@@ -289,7 +323,7 @@ public class MainActivity extends Activity {
         });
 
         // ---------- 3) شاشة القفل
-        LinearLayout g3 = group(root, "شاشة القفل");
+        LinearLayout g3 = group(secOther, "شاشة القفل");
         switchRow(g3, INDIGO, Icons.DEVICE, "تفعيل شاشة القفل عند إطفاء الشاشة", null, "lock", false, null);
         line(g3);
         final TextView[] pinSub = new TextView[1];
@@ -312,16 +346,16 @@ public class MainActivity extends Activity {
         g3.addView(fn);
 
         // ---------- مركز التحكم: تمويه الحركة
-        LinearLayout gcc = group(root, "مركز التحكم");
+        LinearLayout gperf = group(secPerf, null);
         String blurSub;
         if (!GlassFx.supported()) blurSub = "غير مدعوم على هذا الإصدار من أندرويد (يلزم 12 أو أحدث)";
         else if (Util.prefs(this).getBoolean("ccBlurAuto", false) && !Util.prefs(this).getBoolean("ccBlur", true))
             blurSub = "عُطّل تلقائياً بسبب بطء الأداء. فعّله لإعادة المحاولة";
         else blurSub = "تمويه ينجلي أثناء الفتح والإغلاق. أوقفه إن شعرت ببطء";
-        switchRow(gcc, PURPLE, Icons.GRID, "تمويه حركي لمركز التحكم", blurSub, "ccBlur", true, new Runnable() {
+        switchRow(gperf, PURPLE, Icons.GRID, "تمويه حركي لمركز التحكم", blurSub, "ccBlur", true, new Runnable() {
             public void run() { Util.prefs(MainActivity.this).edit().putBoolean("ccBlurAuto", false).apply(); }
         });
-        line(gcc);
+        LinearLayout ggl = group(secGlass, null);
         String lensSub;
         if (!GlassLens.supported()) lensSub = android.os.Build.VERSION.SDK_INT < 33
                 ? "غير مدعومة على هذا الإصدار (يلزم أندرويد 13 أو أحدث)" : "تعذّر تشغيلها على هذا الجهاز";
@@ -329,20 +363,20 @@ public class MainActivity extends Activity {
             lensSub = "عُطّلت تلقائياً بعد توقف غير متوقع. فعّلها لإعادة المحاولة";
         else if (Util.prefs(this).getBoolean("ccLensAuto", false) && !Util.prefs(this).getBoolean("ccLens", true))
             lensSub = "عُطّلت تلقائياً بسبب بطء الأداء. فعّلها لإعادة المحاولة";
-        else lensSub = "محاكاة بصرية لانحناء الضوء قرب حواف الزجاج. أوقفها إن شعرت ببطء";
-        switchRow(gcc, PURPLE, Icons.GRID, "عدسة الزجاج", lensSub, "ccLens", true, new Runnable() {
+        else lensSub = "محاكاة بصرية لانحناء الضوء قرب حواف الزجاج (تعمل مع الخلفية «مشوشة»). أوقفها إن شعرت ببطء";
+        switchRow(ggl, PURPLE, Icons.GRID, "عدسة الزجاج", lensSub, "ccLens", true, new Runnable() {
             public void run() {
                 Util.prefs(MainActivity.this).edit().putBoolean("ccLensAuto", false).putBoolean("ccLensCrash", false).apply();
             }
         });
 
         // ---------- 4) الإشعارات
-        LinearLayout g4 = group(root, "الإشعارات");
+        LinearLayout g4 = group(secOther, "الإشعارات");
         switchRow(g4, RED, Icons.BELL, "إخفاء إشعارات النظام الأصلية",
                 "تظهر في الجزيرة فقط؛ عند الإيقاف يعود النظام لعرضها", "hideorig", true, null);
 
         // ---------- 5) حجب لوحة النظام
-        LinearLayout g5 = group(root, "حجب لوحة النظام الأصلية");
+        LinearLayout g5 = group(secCc, "حجب لوحة النظام الأصلية");
         switchRow(g5, TEAL, Icons.CHEVRON_UP, "منع السحب من أعلى الشاشة",
                 "اليمين: مركز التحكم — الباقي: الإشعارات", "block", true, new Runnable() {
             public void run() { if (IslandService.instance != null) IslandService.instance.rebuildEdge(); }
@@ -384,7 +418,7 @@ public class MainActivity extends Activity {
         });
 
         // ---------- 6) تجربة
-        LinearLayout g6 = group(root, "تجربة");
+        LinearLayout g6 = group(secOther, "تجربة");
         row(g6, PURPLE, Icons.DEVICE, "الجزيرة", "إشعار تجريبي", new View.OnClickListener() {
             public void onClick(View v) {
                 if (IslandService.instance != null) IslandService.instance.showNotice("iOS Island", "الجزيرة تعمل. اضغطني لفتح مركز الإشعارات");
@@ -520,11 +554,65 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    /** قسم قابل للفتح والإغلاق بحركة ارتفاع؛ حالته محفوظة، ويعيد الحاوية التي تُضاف إليها المجموعات */
+    private LinearLayout section(LinearLayout parent, String title, final String key, boolean defOpen) {
+        final boolean open0 = Util.prefs(this).getBoolean("sec_" + key, defOpen);
+        final LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(12), dp(18), dp(12), dp(8));
+        TextView t = text(title, 18, Color.BLACK, true);
+        head.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        final TextView chev = text("‹", 26, 0xFF8E8E93, false);
+        chev.setRotation(open0 ? -90f : 0f);
+        head.addView(chev);
+        parent.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        final LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setVisibility(open0 ? View.VISIBLE : View.GONE);
+        parent.addView(body, new LinearLayout.LayoutParams(-1, open0 ? -2 : 0));
+        final boolean[] isOpen = {open0};
+        head.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                final boolean to = !isOpen[0];
+                isOpen[0] = to;
+                Util.prefs(MainActivity.this).edit().putBoolean("sec_" + key, to).apply();
+                final ViewGroup.LayoutParams lp = body.getLayoutParams();
+                int w = head.getWidth() > 0 ? head.getWidth() : getResources().getDisplayMetrics().widthPixels;
+                body.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                final int full = Math.max(1, body.getMeasuredHeight());
+                if (to) { lp.height = 0; body.setLayoutParams(lp); body.setVisibility(View.VISIBLE); }
+                chev.animate().rotation(to ? -90f : 0f).setDuration(220).start();
+                ValueAnimator va = to ? ValueAnimator.ofInt(0, full) : ValueAnimator.ofInt(body.getHeight() > 0 ? body.getHeight() : full, 0);
+                va.setDuration(260);
+                va.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
+                va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                    public void onAnimationUpdate(ValueAnimator a) {
+                        lp.height = (Integer) a.getAnimatedValue();
+                        body.setLayoutParams(lp);
+                    }
+                });
+                va.addListener(new android.animation.AnimatorListenerAdapter() {
+                    public void onAnimationEnd(android.animation.Animator a) {
+                        if (isOpen[0]) { lp.height = -2; body.setLayoutParams(lp); }
+                        else { lp.height = 0; body.setLayoutParams(lp); body.setVisibility(View.GONE); }
+                    }
+                });
+                va.start();
+            }
+        });
+        return body;
+    }
+
     /** مجموعة بيضاء مستديرة مع عنوان صغير فوقها (مثل iOS) */
     private LinearLayout group(LinearLayout parent, String title) {
-        TextView h = text(title, 13, GRAY, false);
-        h.setPadding(dp(12), dp(20), dp(12), dp(6));
-        parent.addView(h);
+        if (title != null) {
+            TextView h = text(title, 13, GRAY, false);
+            h.setPadding(dp(12), dp(20), dp(12), dp(6));
+            parent.addView(h);
+        } else {
+            parent.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(8)));
+        }
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setBackground(Util.round(Color.WHITE, dp(14)));
