@@ -52,6 +52,7 @@ public class VerticalSlider extends View {
     private float radius;
     private int iconColor;
     private int iconSz;
+    private float iconX, iconY, iconFlip;   // موضع الأيقونة قرب الأسفل، وعتبة تبدّل لونها (نسبة التعبئة)
     private float lastEngage = -1f, lastStretch = Float.NaN;
 
     public VerticalSlider(Context c, int iconType) {
@@ -83,6 +84,11 @@ public class VerticalSlider extends View {
         setPivotY(h / 2f);
         iconSz = Util.dp(getContext(), 30);
         icon.layout(0, 0, iconSz, iconSz);            // مرة واحدة بدل كل إطار
+        // الأيقونة قرب الأسفل: الهامش السفلي = الهامش الجانبي فتبدو متزنة، وتُحسب الإحداثيات مرة واحدة
+        float pad = (w - iconSz) / 2f;
+        iconX = pad;
+        iconY = h - pad - iconSz;
+        iconFlip = (pad + iconSz / 2f) / Math.max(1f, h);   // تغمر التعبئة مركز الأيقونة عند هذه النسبة
     }
 
     @Override
@@ -113,10 +119,10 @@ public class VerticalSlider extends View {
         }
         c.restore();
         int sz = iconSz;
-        int ic = shown > 0.12f ? 0xFF48484A : 0xFF9A9AA0;
+        int ic = shown > iconFlip ? 0xFF48484A : 0xFF9A9AA0;
         if (ic != iconColor) { iconColor = ic; icon.setColor(ic); }   // لا نستدعي setColor إلا عند تغيّر اللون فعلاً
         c.save();
-        c.translate((w - sz) / 2f, (h - sz) / 2f);
+        c.translate(iconX, iconY);
         icon.draw(c);
         c.restore();
     }
