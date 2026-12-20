@@ -38,6 +38,7 @@ public class Glass extends Drawable {
     private final Paint bulgeP = new Paint(Paint.ANTI_ALIAS_FLAG);
     private float glowDepth = 4f;
     private GlassLens.Holder lens;
+    private GlassMaterial.Holder mat;
     // ملفات المادة للأنماط غير المشوشة (تُبنى كسولاً؛ وضع المشوشة لا يلمسها إطلاقاً)
     private final Paint darkP = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint lightP = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -164,6 +165,16 @@ public class Glass extends Drawable {
         float rad = radius < 0 ? Math.min(r.width(), r.height()) / 2f
                 : Math.min(radius, Math.min(r.width(), r.height()) / 2f);
         int fc = display(fillC);
+        // المادة المتقدمة (تجريبية، «بدون خلفية» فقط): تحلّ محل الرسم القديم للزجاج الشفاف الأبيض
+        if (GlassTheme.profile == 2 && GlassMaterial.active && (fillC & 0xFFFFFF) == 0xFFFFFF
+                && (fc >>> 24) < 0xF0 && c.isHardwareAccelerated()) {
+            if (mat == null) mat = GlassMaterial.holder();
+            Callback cbm = getCallback();
+            if (mat != null && cbm instanceof View) {
+                float kk = Math.max(0.5f, Math.min(1.3f, (fillC >>> 24) / 77f));
+                if (mat.draw(c, r, rad, (View) cbm, kk)) return;
+            }
+        }
         // عدسة الخلفية (إن كانت مفعّلة): تُرسم تحت الحجاب، وتُتخطى تحت الألوان المصمتة
         if (GlassLens.active && (fc >>> 24) < 0xF0 && c.isHardwareAccelerated()) {
             if (lens == null) lens = GlassLens.holder();

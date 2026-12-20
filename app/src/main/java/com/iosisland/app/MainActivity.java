@@ -369,6 +369,24 @@ public class MainActivity extends Activity {
                 Util.prefs(MainActivity.this).edit().putBoolean("ccLensAuto", false).putBoolean("ccLensCrash", false).apply();
             }
         });
+        line(ggl);
+        String proSub;
+        if (!GlassMaterial.supported()) proSub = android.os.Build.VERSION.SDK_INT < 33
+                ? "غير مدعومة على هذا الإصدار (يلزم أندرويد 13 أو أحدث)" : "تعذّر تشغيلها على هذا الجهاز";
+        else if (Util.prefs(this).getBoolean("ccGlassProCrash", false) && !Util.prefs(this).getBoolean("ccGlassPro", false))
+            proSub = "عُطّلت تلقائياً بعد توقف غير متوقع. فعّلها لإعادة المحاولة";
+        else if (Util.prefs(this).getBoolean("ccGlassProAuto", false) && !Util.prefs(this).getBoolean("ccGlassPro", false))
+            proSub = "عُطّلت تلقائياً بسبب بطء الأداء. فعّلها لإعادة المحاولة";
+        else {
+            proSub = "تجريبية: تعمل حالياً مع الخلفية «بدون خلفية» فقط. أوقفها للعودة للمادة السابقة";
+            int slowN = Util.prefs(this).getInt("ccGlassProSlow", -1);
+            if (slowN >= 0) proSub += "\nآخر قياس: " + slowN + " إطار بطيء أثناء الفتح";
+        }
+        switchRow(ggl, PURPLE, Icons.GRID, "مادة زجاج متقدمة", proSub, "ccGlassPro", false, new Runnable() {
+            public void run() {
+                Util.prefs(MainActivity.this).edit().putBoolean("ccGlassProAuto", false).putBoolean("ccGlassProCrash", false).apply();
+            }
+        });
 
         // ---------- 4) الإشعارات
         LinearLayout g4 = group(secOther, "الإشعارات");

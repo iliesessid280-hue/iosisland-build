@@ -113,6 +113,8 @@ public class ControlCenter {
     private final GlassFx fx;
     private boolean lensOn, lensTrial, trialPassed;
     private int lensStrikes;
+    private boolean matOn, matTrial, matPassed;
+    private int matStrikes;
     private boolean blurOn;
     private int strikes;                // مرات رُصد فيها بطء أثناء التمويه (للتعطيل التلقائي)
     private float travel;               // مسافة الانزلاق بالبكسل (تُحسب مرة واحدة، لا في كل إطار)
@@ -122,8 +124,12 @@ public class ControlCenter {
         wm = w;
         fx = new GlassFx(Util.dp(c, 3));
         GlassLens.init(c);
+        GlassMaterial.init(c);
         // حارس الانهيار: بقاء علامة التجربة يعني أن الجلسة السابقة انتهت أثناء أول رسم للعدسة
         android.content.SharedPreferences sp0 = Util.prefs(c);
+        if (sp0.contains("matTrial")) {      // انتهت الجلسة السابقة أثناء أول رسم للمادة المتقدمة
+            sp0.edit().remove("matTrial").putBoolean("ccGlassPro", false).putBoolean("ccGlassProCrash", true).commit();
+        }
         if (sp0.contains("lensTrial")) {
             sp0.edit().remove("lensTrial").putBoolean("ccLens", false).putBoolean("ccLensCrash", true).commit();
         }
@@ -142,6 +148,7 @@ public class ControlCenter {
                         GlassTheme.compute(((android.graphics.drawable.BitmapDrawable) d).getBitmap());
                     GlassLens.prepare(ctx);
                 } catch (Throwable t) { }
+                GlassMaterial.prepare();
             }
         }).start();
     }
@@ -167,6 +174,13 @@ public class ControlCenter {
         // العدسة تفترض أن ما حول الزجاج هو الخلفية المموّهة نفسها؛ في الأنماط الأخرى كانت ستظهر حافة فاصلة، فتُتخطى هناك فقط (التفضيل نفسه لا يتغير)
         lensOn = GlassLens.supported() && GlassLens.ready && "blur".equals(bgMode) && Util.prefs(ctx).getBoolean("ccLens", true);
         GlassLens.active = lensOn;
+        matOn = GlassMaterial.supported() && GlassMaterial.ready && "solid".equals(bgMode)
+                && Util.prefs(ctx).getBoolean("ccGlassPro", false);
+        GlassMaterial.active = matOn;
+        if (matOn && !matPassed && !matTrial) {
+            matTrial = true;
+            Util.prefs(ctx).edit().putLong("matTrial", System.currentTimeMillis()).commit();
+        }
         if (lensOn && !trialPassed && !lensTrial) {
             lensTrial = true;
             Util.prefs(ctx).edit().putLong("lensTrial", System.currentTimeMillis()).commit();   // متزامن: يجب أن تصل للقرص قبل أي انهيار
@@ -226,6 +240,19 @@ public class ControlCenter {
         }
     }
 
+    private void judgeMat(int slowFrames) {
+        Util.prefs(ctx).edit().putInt("ccGlassProSlow", slowFrames).apply();     // يُعرض في الإعدادات للمقارنة
+        if (slowFrames >= 5) matStrikes++;
+        else if (slowFrames == 0 && matStrikes > 0) matStrikes--;
+        if (matStrikes >= 2) {
+            matStrikes = 0;
+            matOn = false;
+            GlassMaterial.active = false;
+            Util.prefs(ctx).edit().putBoolean("ccGlassPro", false).putBoolean("ccGlassProAuto", true).apply();
+            invalidateGlass(root);
+        }
+    }
+
     private void judgeLens(int slowFrames) {
         if (slowFrames >= 5) lensStrikes++;
         else if (slowFrames == 0 && lensStrikes > 0) lensStrikes--;
@@ -262,6 +289,7 @@ public class ControlCenter {
         final float from = prog;
         final boolean measured = blurOn;
         final boolean measuredLens = lensOn;
+        final boolean measuredMat = matOn;
         final int[] slow = new int[2];       // [0]=عدد الإطارات البطيئة، [1]=عدد التحديثات
         final long[] lastT = new long[1];
         final ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
@@ -273,6 +301,11 @@ public class ControlCenter {
                 long now = System.nanoTime();
                 if (slow[1]++ >= 2 && lastT[0] != 0 && (now - lastT[0]) > 34000000L) slow[0]++;
                 lastT[0] = now;
+                if (matTrial && slow[1] >= 6) {
+                    matTrial = false;
+                    matPassed = true;
+                    Util.prefs(ctx).edit().remove("matTrial").apply();
+                }
                 if (lensTrial && slow[1] >= 6) {          // ست إطارات رُسمت بالعدسة دون انهيار: انتهت التجربة
                     lensTrial = false;
                     trialPassed = true;
@@ -287,7 +320,8 @@ public class ControlCenter {
                 if (canceled) return;
                 applyProgress(to);
                 if (anim == a) anim = null;
-                if (measuredLens) judgeLens(slow[0]);       // البطء يُنسب للعدسة أولاً ولا يُعطَّل التمويه بسببها
+                if (measuredMat) judgeMat(slow[0]);
+                else if (measuredLens) judgeLens(slow[0]);       // البطء يُنسب للعدسة أولاً ولا يُعطَّل التمويه بسببها
                 else if (measured) judgeBlur(slow[0]);
                 if (end != null) end.run();
             }
@@ -441,7 +475,7 @@ public class ControlCenter {
             blur = new View(ctx);
             // اللون الأساسي #1C1C24 مع تدرج خفيف جداً (متوسطه نفس اللون)
             blur.setBackground(new android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF21212A, 0xFF17171E}));
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{GlassMaterial.BG_TOP, GlassMaterial.BG_BOT}));
         } else if (!"transparent".equals(bgMode)) blur = Util.blurLayer(ctx, GlassTheme.dim);
         // «شفافة»: لا طبقة خلفية إطلاقاً، فيظهر ما تحت النافذة كما يرسمه النظام
         if (blur != null) root.addView(blur, new FrameLayout.LayoutParams(-1, -1));
