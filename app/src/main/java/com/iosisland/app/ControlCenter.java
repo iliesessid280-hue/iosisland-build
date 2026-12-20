@@ -162,6 +162,7 @@ public class ControlCenter {
         removeRoot();
         fx.forget();
         bgMode = Util.prefs(ctx).getString("ccBg", "blur");
+        GlassTheme.profile = "clear".equals(bgMode) ? 1 : "solid".equals(bgMode) ? 2 : "transparent".equals(bgMode) ? 3 : 0;
         blurOn = GlassFx.supported() && Util.prefs(ctx).getBoolean("ccBlur", true);
         // العدسة تفترض أن ما حول الزجاج هو الخلفية المموّهة نفسها؛ في الأنماط الأخرى كانت ستظهر حافة فاصلة، فتُتخطى هناك فقط (التفضيل نفسه لا يتغير)
         lensOn = GlassLens.supported() && GlassLens.ready && "blur".equals(bgMode) && Util.prefs(ctx).getBoolean("ccLens", true);
@@ -438,7 +439,9 @@ public class ControlCenter {
         if ("clear".equals(bgMode)) blur = Util.sharpLayer(ctx, GlassTheme.dim);
         else if ("solid".equals(bgMode)) {
             blur = new View(ctx);
-            blur.setBackgroundColor(0xFF1C1C24);
+            // اللون الأساسي #1C1C24 مع تدرج خفيف جداً (متوسطه نفس اللون)
+            blur.setBackground(new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF21212A, 0xFF17171E}));
         } else if (!"transparent".equals(bgMode)) blur = Util.blurLayer(ctx, GlassTheme.dim);
         // «شفافة»: لا طبقة خلفية إطلاقاً، فيظهر ما تحت النافذة كما يرسمه النظام
         if (blur != null) root.addView(blur, new FrameLayout.LayoutParams(-1, -1));

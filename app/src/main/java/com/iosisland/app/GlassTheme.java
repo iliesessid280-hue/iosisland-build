@@ -22,6 +22,8 @@ final class GlassTheme {
     static volatile float tint = 0f;
     static volatile float depth = 1f;        // معامل عمق الزجاج: 0.8 داكن، 1.0 متوسط، 0.5 فاتح (متصل)
     static volatile boolean ready = false;
+    /** ملف مادة الزجاج لنمط خلفية مركز التحكم: 0 مشوشة (المرجع، الكود القديم كما هو) 1 واضحة 2 بدون خلفية 3 شفافة */
+    static volatile int profile = 0;
     static volatile String info = "";
 
     private static final float TARGET = 3.0f;           // حد WCAG لعناصر الواجهة الرسومية
