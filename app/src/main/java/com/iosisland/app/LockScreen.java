@@ -4,6 +4,11 @@ import android.animation.ArgbEvaluator;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.IntentFilter;
+import android.content.BroadcastReceiver;
+import android.view.ViewTreeObserver;
+import android.os.SystemClock;
+import android.os.PowerManager;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -47,6 +52,82 @@ public class LockScreen {
     private String pinHash = "";
     private final StringBuilder entered = new StringBuilder();
     private final ArrayList<String> notices = new ArrayList<String>();
+
+    // ---- سجل تشخيص محلي (أسماء أحداث وأزمنة فقط؛ بلا صور ولا بيانات شخصية) ----
+    private static final ArrayList<String> TRACE = new ArrayList<String>();
+    private long t0;
+    private boolean lastCall;
+    private boolean callKnown;
+    private boolean frameArmed;
+    private BroadcastReceiver wakeRx;
+    private final Runnable flushTrace = new Runnable() {
+        public void run() { saveTrace(); }
+    };
+
+    private void trace(String ev) {
+        try {
+            synchronized (TRACE) {
+                TRACE.add("+" + (SystemClock.elapsedRealtime() - t0) + "ms " + ev);
+                while (TRACE.size() > 60) TRACE.remove(0);
+            }
+            h.removeCallbacks(flushTrace);
+            h.postDelayed(flushTrace, 1500);        // كتابة مجمّعة واحدة (apply غير متزامنة) بدل كتابة لكل حدث
+        } catch (Throwable t) { }
+    }
+
+    private void saveTrace() {
+        try {
+            StringBuilder sb = new StringBuilder();
+            synchronized (TRACE) {
+                for (String l : TRACE) sb.append(l).append('\n');
+            }
+            Util.prefs(ctx).edit().putString("lockTrace", sb.toString()).apply();
+        } catch (Throwable t) { }
+    }
+
+    /** يسجّل أول أربعة إطارات مرسومة ثم يزيل المستمع فوراً */
+    private void armFrameLog(final String tag) {
+        if (frameArmed || root == null) return;
+        try {
+            frameArmed = true;
+            final View r = root;
+            r.getViewTreeObserver().addOnDrawListener(new ViewTreeObserver.OnDrawListener() {
+                int n;
+                public void onDraw() {
+                    n++;
+                    trace(tag + " frame" + n);
+                    if (n >= 4) {
+                        final ViewTreeObserver.OnDrawListener self = this;
+                        r.post(new Runnable() {
+                            public void run() {
+                                try {
+                                    if (r.getViewTreeObserver().isAlive()) r.getViewTreeObserver().removeOnDrawListener(self);
+                                } catch (Throwable t) { }
+                                frameArmed = false;
+                            }
+                        });
+                    }
+                }
+            });
+        } catch (Throwable t) { frameArmed = false; }
+    }
+
+    /** لون متوسط تقريبي للصورة (عيّنات شبكية بلا تخصيص ذاكرة)؛ يُستعمل لونَ تغطية احتياطياً خلف الصورة */
+    private static int avgColor(android.graphics.Bitmap b) {
+        try {
+            int w = b.getWidth(), hh = b.getHeight(), n = 24;
+            long r = 0, g = 0, bl = 0;
+            int cnt = 0;
+            for (int y = 0; y < n; y++) {
+                for (int x = 0; x < n; x++) {
+                    int px = b.getPixel((int) ((x + 0.5f) * w / n), (int) ((y + 0.5f) * hh / n));
+                    r += (px >> 16) & 255; g += (px >> 8) & 255; bl += px & 255;
+                    cnt++;
+                }
+            }
+            return 0xFF000000 | ((int) (r / cnt) << 16) | ((int) (g / cnt) << 8) | (int) (bl / cnt);
+        } catch (Throwable t) { return 0; }
+    }
 
     public LockScreen(Context c, WindowManager w) {
         ctx = c;
@@ -111,7 +192,16 @@ public class LockScreen {
         entered.setLength(0);
         pinHash = Util.prefs(ctx).getString("pinHash", "");
         pinLen = Util.prefs(ctx).getInt("pinLen", 0);
+        t0 = SystemClock.elapsedRealtime();
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            synchronized (TRACE) {
+                TRACE.add("== show " + new java.text.SimpleDateFormat("HH:mm:ss").format(new java.util.Date())
+                        + " interactive=" + (pm != null && pm.isInteractive()));
+            }
+        } catch (Throwable t) { }
         build();
+        trace("built");
 
         WindowManager.LayoutParams l = new WindowManager.LayoutParams(-1, -1,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -121,6 +211,19 @@ public class LockScreen {
                 PixelFormat.TRANSLUCENT);
         Util.cutout(l);
         wm.addView(root, l);
+        trace("added");
+        armFrameLog("open");
+        try {
+            wakeRx = new BroadcastReceiver() {
+                public void onReceive(Context c, Intent i) {
+                    trace(String.valueOf(i.getAction()).replace("android.intent.action.", ""));
+                    if (Intent.ACTION_SCREEN_ON.equals(i.getAction())) armFrameLog("wake");
+                }
+            };
+            IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            ctx.registerReceiver(wakeRx, f);
+        } catch (Throwable t) { wakeRx = null; }
 
         if (!hasWallpaper) bgAnim.start();
         hintAnim.start();
@@ -154,7 +257,11 @@ public class LockScreen {
         try { bgAnim.cancel(); } catch (Exception e) { }
         try { hintAnim.cancel(); } catch (Exception e) { }
         h.removeCallbacksAndMessages(null);
+        try { if (wakeRx != null) ctx.unregisterReceiver(wakeRx); } catch (Throwable t) { }
+        wakeRx = null;
         try { wm.removeView(root); } catch (Exception e) { }
+        synchronized (TRACE) { TRACE.add("+" + (SystemClock.elapsedRealtime() - t0) + "ms removed"); }
+        saveTrace();
     }
 
     // حماية: لا نغطي شاشة المكالمات
@@ -166,6 +273,11 @@ public class LockScreen {
             boolean call = m == AudioManager.MODE_RINGTONE
                     || m == AudioManager.MODE_IN_CALL
                     || m == AudioManager.MODE_IN_COMMUNICATION;
+            if (!callKnown || call != lastCall) {
+                callKnown = true;
+                lastCall = call;
+                trace("guard call=" + call + " mode=" + m);
+            }
             root.setVisibility(call ? View.GONE : View.VISIBLE);
             h.postDelayed(this, 800);
         }
@@ -174,7 +286,21 @@ public class LockScreen {
     // ------------------------------------------------------------ البناء
 
     private void build() {
-        root = new FrameLayout(ctx);
+        root = new FrameLayout(ctx) {
+            @Override
+            public boolean hasOverlappingRendering() { return false; }     // بلا طبقة رسومية بحجم الشاشة عند حركة الإغلاق
+            @Override
+            protected void onAttachedToWindow() { super.onAttachedToWindow(); trace("attached"); }
+            @Override
+            protected void onDetachedFromWindow() { super.onDetachedFromWindow(); trace("detached"); }
+            @Override
+            protected void onWindowVisibilityChanged(int vis) { super.onWindowVisibilityChanged(vis); trace("windowVis=" + vis); }
+            @Override
+            protected void onVisibilityChanged(View v, int vis) {
+                super.onVisibilityChanged(v, vis);
+                if (v == this) trace("rootVis=" + vis);
+            }
+        };
         root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
         final int[] from = {0xFF0F0C29, 0xFF302B63, 0xFF24243E};
@@ -206,10 +332,18 @@ public class LockScreen {
                 wpv.setImageDrawable(wp);
                 root.addView(wpv, new FrameLayout.LayoutParams(-1, -1));
                 hasWallpaper = true;
+                // تغطية معتمة بلون متوسط الصورة بدل التدرج الأرجواني: أي إطار تتأخر فيه الصورة لا يُرى فيه غير لون مقارب لها
+                if (wp instanceof android.graphics.drawable.BitmapDrawable) {
+                    int avg = avgColor(((android.graphics.drawable.BitmapDrawable) wp).getBitmap());
+                    if (avg != 0) root.setBackground(new android.graphics.drawable.ColorDrawable(avg));
+                }
             }
         } catch (Throwable t) { }
 
-        content = new FrameLayout(ctx);
+        content = new FrameLayout(ctx) {
+            @Override
+            public boolean hasOverlappingRendering() { return false; }
+        };
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout top = new LinearLayout(ctx);

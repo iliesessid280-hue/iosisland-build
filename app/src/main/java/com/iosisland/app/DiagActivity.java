@@ -99,6 +99,12 @@ public class DiagActivity extends Activity {
                 Toast.makeText(DiagActivity.this, "تم المسح", Toast.LENGTH_SHORT).show();
             }
         }));
+        col.addView(button("مسح سجل القفل", new View.OnClickListener() {
+            public void onClick(View v) {
+                try { getSharedPreferences("iosisland", MODE_PRIVATE).edit().remove("lockTrace").apply(); } catch (Throwable t) { }
+                Toast.makeText(DiagActivity.this, "تم المسح", Toast.LENGTH_SHORT).show();
+            }
+        }));
         col.addView(button("محاولة فتح الإعدادات", new View.OnClickListener() {
             public void onClick(View v) {
                 try {
@@ -144,6 +150,12 @@ public class DiagActivity extends Activity {
                     .append("  homeRunning=").append(sp.getBoolean("homeRunning", false)).append("\n");
             String err = sp.getString("err", "");
             if (err.length() > 0) sb.append("\nخطأ محفوظ:\n").append(err).append("\n");
+        } catch (Throwable t) { sb.append("تعذّرت القراءة: ").append(t).append("\n"); }
+
+        sb.append("\n== سجل شاشة القفل (lockTrace، محلي) ==\n");
+        try {
+            String lt = getSharedPreferences("iosisland", MODE_PRIVATE).getString("lockTrace", "");
+            sb.append(lt.length() == 0 ? "لا يوجد سجل.\n" : lt);
         } catch (Throwable t) { sb.append("تعذّرت القراءة: ").append(t).append("\n"); }
 
         sb.append("\n== فحص الأصناف داخل الـ APK ==\n");
