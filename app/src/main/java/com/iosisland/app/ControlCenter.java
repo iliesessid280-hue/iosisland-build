@@ -273,7 +273,12 @@ public class ControlCenter {
         private VelocityTracker vt;
         private final int slop = ViewConfiguration.get(ctx).getScaledTouchSlop();
 
-        Root(Context c) { super(c); }
+        Root(Context c) {
+            super(c);
+            // بدون هذا تقصّ هذه الحاوية اللوحة عند حدودها، فتُقصّ حافة المنزلق الأيمن عند تكبيره باللمس
+            setClipChildren(false);
+            setClipToPadding(false);
+        }
 
         private void track(MotionEvent e) {
             if (vt == null) vt = VelocityTracker.obtain();

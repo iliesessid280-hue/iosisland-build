@@ -32,7 +32,9 @@ public class VerticalSlider extends View {
 
     private float value;        // الهدف (0..1)
     private float shown;        // المعروض (يلحق الهدف)
-    private float startValue, startY;
+    private float startValue, startRawY;
+    private boolean moved;          // هل تجاوز الإصبع عتبة الحركة؟ (الضغط بلا حركة لا يغيّر القيمة)
+    private float deadZone;
     private float engage;       // 0..1 : حالة اللمس (تكبير + توهج)
     private float stretch;      // تمدد مطاطي موقّع (+ للأعلى، - للأسفل)
     private boolean atLimit;
@@ -57,6 +59,7 @@ public class VerticalSlider extends View {
         this.icon = new Icons(c, iconType, 0xFF8E8E93);
         fill.setColor(0xF2FFFFFF);
         glowH = Util.dp(c, 46);
+        deadZone = Util.dp(c, 3);
         setBackground(new Glass(Util.dp(c, 26), 0x40FFFFFF, 1f));
     }
 
@@ -64,6 +67,7 @@ public class VerticalSlider extends View {
 
     public void setValue(float v) {
         value = shown = Math.max(0f, Math.min(1f, v));
+        lastSentValue = value;      // القيمة الابتدائية معروفة للنظام: لا نعيد إرسالها
         invalidate();
     }
 
@@ -75,6 +79,8 @@ public class VerticalSlider extends View {
         clip.reset();
         clip.addRoundRect(rf, radius, radius, Path.Direction.CW);
         glowP.setShader(new LinearGradient(0, 0, 0, glowH, 0x70FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+        setPivotX(w / 2f);          // محور ثابت في المنتصف دائماً (تغيير المحور كان يسبب القفزات)
+        setPivotY(h / 2f);
         iconSz = Util.dp(getContext(), 30);
         icon.layout(0, 0, iconSz, iconSz);            // مرة واحدة بدل كل إطار
     }
@@ -122,13 +128,21 @@ public class VerticalSlider extends View {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-                startY = e.getY();
+                startRawY = e.getRawY();     // إحداثيات الشاشة: لا تتأثر بتكبير الـView أثناء الضغط
                 startValue = value;
+                moved = false;
                 atLimit = false;
                 animateTo(1f, 0f, 120, new DecelerateInterpolator());
                 return true;
             case MotionEvent.ACTION_MOVE: {
-                float raw = startValue + (startY - e.getY()) / Math.max(1f, getHeight());
+                float ry = e.getRawY();
+                if (!moved) {
+                    if (Math.abs(ry - startRawY) < deadZone) return true;   // اهتزاز الإصبع أثناء الضغط لا يغيّر شيئاً
+                    moved = true;
+                    startRawY = ry;           // نبدأ من الموضع الحالي بلا قفزة
+                    startValue = value;
+                }
+                float raw = startValue + (startRawY - ry) / Math.max(1f, getHeight());
                 float clamped = Math.max(0f, Math.min(1f, raw));
                 float over = raw - clamped;                      // + فوق الحد الأعلى، - تحت الأدنى
                 boolean limit = over != 0f || clamped == 0f || clamped == 1f;
@@ -144,7 +158,7 @@ public class VerticalSlider extends View {
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                send(true);
+                if (moved) send(true);        // الرفع بلا حركة لا يكتب شيئاً
                 animateTo(0f, 0f, 460, new Spring(0.85f, 13f));
                 return true;
         }
@@ -185,9 +199,10 @@ public class VerticalSlider extends View {
         lastEngage = engage;
         lastStretch = stretch;
         float press = 1f + PRESS_SCALE * engage;
-        setPivotX(getWidth() / 2f);
-        setPivotY(stretch >= 0 ? getHeight() : 0f);   // يتمدد نحو جهة الدفع
+        // التكبير عند اللمس متماثل حول المنتصف. التمدد المطاطي يُثبّت الحافة المقابلة للدفع بإزاحة خطية
+        // مستمرة (تمر بالصفر دون قفزة)، بدل تبديل المحور بين الأعلى والأسفل عند تغيّر إشارة التمدد.
         setScaleX(press);
         setScaleY(press * (1f + Math.abs(stretch)));
+        setTranslationY(-press * stretch * getHeight() / 2f);
     }
 }
