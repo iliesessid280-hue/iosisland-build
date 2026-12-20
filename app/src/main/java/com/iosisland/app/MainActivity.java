@@ -321,6 +321,20 @@ public class MainActivity extends Activity {
         switchRow(gcc, PURPLE, Icons.GRID, "تمويه حركي لمركز التحكم", blurSub, "ccBlur", true, new Runnable() {
             public void run() { Util.prefs(MainActivity.this).edit().putBoolean("ccBlurAuto", false).apply(); }
         });
+        line(gcc);
+        String lensSub;
+        if (!GlassLens.supported()) lensSub = android.os.Build.VERSION.SDK_INT < 33
+                ? "غير مدعومة على هذا الإصدار (يلزم أندرويد 13 أو أحدث)" : "تعذّر تشغيلها على هذا الجهاز";
+        else if (Util.prefs(this).getBoolean("ccLensCrash", false) && !Util.prefs(this).getBoolean("ccLens", true))
+            lensSub = "عُطّلت تلقائياً بعد توقف غير متوقع. فعّلها لإعادة المحاولة";
+        else if (Util.prefs(this).getBoolean("ccLensAuto", false) && !Util.prefs(this).getBoolean("ccLens", true))
+            lensSub = "عُطّلت تلقائياً بسبب بطء الأداء. فعّلها لإعادة المحاولة";
+        else lensSub = "محاكاة بصرية لانحناء الضوء قرب حواف الزجاج. أوقفها إن شعرت ببطء";
+        switchRow(gcc, PURPLE, Icons.GRID, "عدسة الزجاج", lensSub, "ccLens", true, new Runnable() {
+            public void run() {
+                Util.prefs(MainActivity.this).edit().putBoolean("ccLensAuto", false).putBoolean("ccLensCrash", false).apply();
+            }
+        });
 
         // ---------- 4) الإشعارات
         LinearLayout g4 = group(root, "الإشعارات");

@@ -82,11 +82,12 @@ final class GlassTheme {
 
     private static float contrast(float[] bg, float dimA, float fillScale) {
         float k = 1f - dimA / 255f;
+        float lift = GlassLens.supported() ? 0.04f : 0f;      // العدسة ترفع سطوع داخل الزجاج قليلاً
         float a = OFF_ALPHA * fillScale;
         a = a + (1f - a) * SHEEN_ALPHA;
-        float r = bg[0] * k * (1f - a) + a;
-        float g = bg[1] * k * (1f - a) + a;
-        float b = bg[2] * k * (1f - a) + a;
+        float r = (bg[0] * k + lift) * (1f - a) + a;
+        float g = (bg[1] * k + lift) * (1f - a) + a;
+        float b = (bg[2] * k + lift) * (1f - a) + a;
         return 1.05f / (lum(r, g, b) + 0.05f);
     }
 

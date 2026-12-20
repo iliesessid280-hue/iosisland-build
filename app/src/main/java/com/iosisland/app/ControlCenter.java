@@ -31,6 +31,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewConfiguration;
 import android.view.animation.Interpolator;
 import android.animation.Animator;
@@ -109,6 +110,8 @@ public class ControlCenter {
     private int U_;                                   // مقاس البلاطة U كحقل (للاستعمال خارج build)
     private int icCircle, icTile, icMini, icPill;   // أحجام الأيقونات كنسب ثابتة من حجم الحاوية
     private final GlassFx fx;
+    private boolean lensOn, lensTrial, trialPassed;
+    private int lensStrikes;
     private boolean blurOn;
     private int strikes;                // مرات رُصد فيها بطء أثناء التمويه (للتعطيل التلقائي)
     private float travel;               // مسافة الانزلاق بالبكسل (تُحسب مرة واحدة، لا في كل إطار)
@@ -117,6 +120,12 @@ public class ControlCenter {
         ctx = c;
         wm = w;
         fx = new GlassFx(Util.dp(c, 3));
+        GlassLens.init(c);
+        // حارس الانهيار: بقاء علامة التجربة يعني أن الجلسة السابقة انتهت أثناء أول رسم للعدسة
+        android.content.SharedPreferences sp0 = Util.prefs(c);
+        if (sp0.contains("lensTrial")) {
+            sp0.edit().remove("lensTrial").putBoolean("ccLens", false).putBoolean("ccLensCrash", true).commit();
+        }
         sysThread.start();
         sysH = new Handler(sysThread.getLooper());
         prewarm();
@@ -130,6 +139,7 @@ public class ControlCenter {
                     android.graphics.drawable.Drawable d = Util.blurredWallpaper(ctx);
                     if (d instanceof android.graphics.drawable.BitmapDrawable)
                         GlassTheme.compute(((android.graphics.drawable.BitmapDrawable) d).getBitmap());
+                    GlassLens.prepare(ctx);
                 } catch (Throwable t) { }
             }
         }).start();
@@ -151,6 +161,12 @@ public class ControlCenter {
         removeRoot();
         fx.forget();
         blurOn = GlassFx.supported() && Util.prefs(ctx).getBoolean("ccBlur", true);
+        lensOn = GlassLens.supported() && GlassLens.ready && Util.prefs(ctx).getBoolean("ccLens", true);
+        GlassLens.active = lensOn;
+        if (lensOn && !trialPassed && !lensTrial) {
+            lensTrial = true;
+            Util.prefs(ctx).edit().putLong("lensTrial", System.currentTimeMillis()).commit();   // متزامن: يجب أن تصل للقرص قبل أي انهيار
+        }
         try {
             build();
         } catch (Throwable t) {
@@ -206,6 +222,27 @@ public class ControlCenter {
         }
     }
 
+    private void judgeLens(int slowFrames) {
+        if (slowFrames >= 5) lensStrikes++;
+        else if (slowFrames == 0 && lensStrikes > 0) lensStrikes--;
+        if (lensStrikes >= 2) {
+            lensStrikes = 0;
+            lensOn = false;
+            GlassLens.active = false;
+            Util.prefs(ctx).edit().putBoolean("ccLens", false).putBoolean("ccLensAuto", true).apply();
+            invalidateGlass(root);
+        }
+    }
+
+    private void invalidateGlass(View v) {
+        if (v == null) return;
+        if (v.getBackground() instanceof Glass) v.invalidate();
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) invalidateGlass(g.getChildAt(i));
+        }
+    }
+
     private void removeRoot() {
         if (attached && root != null) {
             try { wm.removeView(root); } catch (Exception e) { }
@@ -220,6 +257,7 @@ public class ControlCenter {
         if (anim != null) anim.cancel();
         final float from = prog;
         final boolean measured = blurOn;
+        final boolean measuredLens = lensOn;
         final int[] slow = new int[2];       // [0]=عدد الإطارات البطيئة، [1]=عدد التحديثات
         final long[] lastT = new long[1];
         final ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
@@ -231,6 +269,11 @@ public class ControlCenter {
                 long now = System.nanoTime();
                 if (slow[1]++ >= 2 && lastT[0] != 0 && (now - lastT[0]) > 34000000L) slow[0]++;
                 lastT[0] = now;
+                if (lensTrial && slow[1] >= 6) {          // ست إطارات رُسمت بالعدسة دون انهيار: انتهت التجربة
+                    lensTrial = false;
+                    trialPassed = true;
+                    Util.prefs(ctx).edit().remove("lensTrial").apply();
+                }
             }
         });
         a.addListener(new AnimatorListenerAdapter() {
@@ -240,7 +283,8 @@ public class ControlCenter {
                 if (canceled) return;
                 applyProgress(to);
                 if (anim == a) anim = null;
-                if (measured) judgeBlur(slow[0]);
+                if (measuredLens) judgeLens(slow[0]);       // البطء يُنسب للعدسة أولاً ولا يُعطَّل التمويه بسببها
+                else if (measured) judgeBlur(slow[0]);
                 if (end != null) end.run();
             }
         });

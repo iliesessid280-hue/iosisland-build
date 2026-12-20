@@ -14,6 +14,7 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.SweepGradient;
 import android.graphics.drawable.Drawable;
+import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 
 /**
@@ -36,6 +37,7 @@ public class Glass extends Drawable {
     private final Paint bevelP = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bulgeP = new Paint(Paint.ANTI_ALIAS_FLAG);
     private float glowDepth = 4f;
+    private GlassLens.Holder lens;
     private static final int RINGS = 6;
     private final RectF r = new RectF();
     private final RectF er = new RectF();
@@ -143,6 +145,12 @@ public class Glass extends Drawable {
         float rad = radius < 0 ? Math.min(r.width(), r.height()) / 2f
                 : Math.min(radius, Math.min(r.width(), r.height()) / 2f);
         int fc = display(fillC);
+        // عدسة الخلفية (إن كانت مفعّلة): تُرسم تحت الحجاب، وتُتخطى تحت الألوان المصمتة
+        if (GlassLens.active && (fc >>> 24) < 0xF0 && c.isHardwareAccelerated()) {
+            if (lens == null) lens = GlassLens.holder();
+            Callback cb = getCallback();
+            if (lens != null && cb instanceof View) lens.draw(c, r, rad, (View) cb);
+        }
         if ((fc >>> 24) > 0) {
             fillP.setColor(fc);
             c.drawRoundRect(r, rad, rad, fillP);
