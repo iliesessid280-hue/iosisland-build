@@ -125,7 +125,13 @@ public class ControlCenter {
     /** يجهّز خلفية التمويه في خيط جانبي كي لا يتعثر أول إطار عند الفتح */
     private void prewarm() {
         new Thread(new Runnable() {
-            public void run() { try { Util.blurredWallpaper(ctx); } catch (Throwable t) { } }
+            public void run() {
+                try {
+                    android.graphics.drawable.Drawable d = Util.blurredWallpaper(ctx);
+                    if (d instanceof android.graphics.drawable.BitmapDrawable)
+                        GlassTheme.compute(((android.graphics.drawable.BitmapDrawable) d).getBitmap());
+                } catch (Throwable t) { }
+            }
         }).start();
     }
 
@@ -374,7 +380,14 @@ public class ControlCenter {
         root.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { close(); }
         });
-        blur = Util.blurLayer(ctx, 0x70);
+        if (!GlassTheme.ready) {            // أول فتح قبل اكتمال التجهيز الخلفي: حساب سريع (24×24 بكسل)
+            try {
+                android.graphics.drawable.Drawable d = Util.blurredWallpaper(ctx);
+                if (d instanceof android.graphics.drawable.BitmapDrawable)
+                    GlassTheme.compute(((android.graphics.drawable.BitmapDrawable) d).getBitmap());
+            } catch (Throwable t) { }
+        }
+        blur = Util.blurLayer(ctx, GlassTheme.dim);
         root.addView(blur, new FrameLayout.LayoutParams(-1, -1));
 
         // قياسات مأخوذة من لقطة الآيفون (عرض 720px)، كنسب من عرض الشاشة:
