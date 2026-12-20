@@ -50,6 +50,7 @@ public class VerticalSlider extends View {
     private final Path clip = new Path();
     private final float glowH;
     private float radius;
+    private float cornerR;          // نصف القطر المطلوب (يُضبط من مركز التحكم ليتبع نظام الزوايا الموحّد)
     private int iconColor;
     private int iconSz;
     private float iconX, iconY, iconFlip;   // موضع الأيقونة قرب الأسفل، وعتبة تبدّل لونها (نسبة التعبئة)
@@ -61,10 +62,17 @@ public class VerticalSlider extends View {
         fill.setColor(0xF2FFFFFF);
         glowH = Util.dp(c, 46);
         deadZone = Util.dp(c, 3);
-        setBackground(new Glass(Util.dp(c, 26), 0x40FFFFFF, 1f));
+        cornerR = Util.dp(c, 26);
+        setBackground(new Glass(cornerR, 0x40FFFFFF, 1f));
     }
 
     public void setListener(Listener l) { listener = l; }
+
+    /** يُستدعى قبل أول قياس: يوحّد نصف القطر مع نظام الزوايا (الشكل والأبعاد وحساسية السحب لا تتغير) */
+    public void setCornerRadius(float px) {
+        cornerR = px;
+        setBackground(new Glass(px, 0x40FFFFFF, 1f));
+    }
 
     public void setValue(float v) {
         value = shown = Math.max(0f, Math.min(1f, v));
@@ -75,7 +83,7 @@ public class VerticalSlider extends View {
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         // مسار القص يُبنى مرة واحدة هنا (نفس نصف قطر خلفية الزجاج) بدل إعادة بنائه في كل إطار
-        radius = Math.min(Util.dp(getContext(), 26), Math.min(w, h) / 2f);
+        radius = Math.min(cornerR, Math.min(w, h) / 2f);
         rf.set(0, 0, w, h);
         clip.reset();
         clip.addRoundRect(rf, radius, radius, Path.Direction.CW);

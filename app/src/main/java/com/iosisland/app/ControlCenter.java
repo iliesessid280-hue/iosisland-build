@@ -106,6 +106,7 @@ public class ControlCenter {
     private boolean attached;
     private boolean animStates;
     private int tileR, cardR, panelW;
+    private int U_;                                   // مقاس البلاطة U كحقل (للاستعمال خارج build)
     private int icCircle, icTile, icMini, icPill;   // أحجام الأيقونات كنسب ثابتة من حجم الحاوية
     private final GlassFx fx;
     private boolean blurOn;
@@ -388,6 +389,7 @@ public class ControlCenter {
         miniGap = Math.round(0.0125f * screenW);
         final int topGap = Math.max(dp(6), Math.round(0.15f * screenH) - Util.statusBarHeight(ctx) - dp(10) - dp(44));
         final int W2 = 2 * U + G;
+        U_ = U;
         tileR = Math.round(0.34f * U);
         icCircle = Math.round(circD * 0.50f);
         icTile = Math.round(U * 0.46f);
@@ -422,6 +424,7 @@ public class ControlCenter {
         battText.setTextColor(Color.WHITE);
         battText.setTextSize(14);
         battText.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        battText.setPadding(0, 0, dp(6), 0);
         head.addView(battText);
         Icons bi = new Icons(ctx, Icons.BATTERY, Color.WHITE);
         bi.setTag("batt");
@@ -513,14 +516,15 @@ public class ControlCenter {
         on(cast, new Runnable() { public void run() { openSettings(Settings.ACTION_CAST_SETTINGS); } });
         mTitle = new TextView(ctx);
         mTitle.setTextColor(Color.WHITE);
-        mTitle.setTextSize(13);
+        size(mTitle, 14, true);
         mTitle.setSingleLine(true);
         mTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        mTitle.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-        mTitle.setPadding(0, dp(6), 0, 0);
+        mTitle.setTypeface(semi());
+        mTitle.setPadding(0, dp(8), 0, 0);
         mSub = new TextView(ctx);
-        mSub.setTextColor(0xFFB0B0B8);
-        mSub.setTextSize(11);
+        mSub.setTextColor(0xB8FFFFFF);          // أبيض 72٪: ثانوي لكنه مقروء فوق الزجاج
+        size(mSub, 12, true);
+        mSub.setPadding(0, dp(1), 0, 0);
         mSub.setSingleLine(true);
         mSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         media.addView(mTitle);
@@ -572,6 +576,7 @@ public class ControlCenter {
         block.addView(left, new LinearLayout.LayoutParams(W2, SH));
 
         VerticalSlider sb = new VerticalSlider(ctx, Icons.SUN);
+        sb.setCornerRadius(cardR);
         sb.setValue(currentBrightness() / 255f);
         sb.setListener(new VerticalSlider.Listener() {
             private int last = -1;
@@ -589,6 +594,7 @@ public class ControlCenter {
         final AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
         final int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
         VerticalSlider sv = new VerticalSlider(ctx, Icons.VOL);
+        sv.setCornerRadius(cardR);
         sv.setValue(am.getStreamVolume(AudioManager.STREAM_MUSIC) / (float) max);
         sv.setListener(new VerticalSlider.Listener() {
             private int last = -1;
@@ -664,6 +670,19 @@ public class ControlCenter {
         if (ic instanceof Icons) ((Icons) ic).setColor(on ? 0xFF1C1C1E : Color.WHITE);
     }
 
+    // ---- نظام الخطوط: أحجام sp تحترم إعداد حجم الخط في النظام حتى 130٪ في الحاويات الضيقة، وبلا سقف في غيرها
+    private void size(TextView t, float sp, boolean capped) {
+        float fs = ctx.getResources().getConfiguration().fontScale;
+        if (capped && fs > 1.3f) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, sp * 1.3f);
+        else t.setTextSize(sp);
+    }
+
+    private android.graphics.Typeface semi() {
+        if (android.os.Build.VERSION.SDK_INT >= 28)
+            return android.graphics.Typeface.create(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL), 600, false);
+        return android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL);
+    }
+
     /** أيقونة بسمك خط متناسب مع حجمها: نسبة ثابتة، وحد أدنى مادي كي لا تبدو الصغيرة رفيعة جداً */
     private Icons ic(int type, int color, int sizePx) {
         Icons i = new Icons(ctx, type, color);
@@ -681,18 +700,19 @@ public class ControlCenter {
     private LinearLayout pill(int icon, String label) {
         LinearLayout t = new LinearLayout(ctx);
         t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setPadding(dp(14), 0, dp(10), 0);
+        // مركز أيقونة «تركيز» يحاذي مركز أيقونة بلاطة التدوير فوقها
+        t.setPadding(Math.max(dp(10), (U_ - icPill) / 2), 0, dp(14), 0);
         t.setBackground(new Glass(tileR, BARE, 1f));
         Icons i = ic(icon, Color.WHITE, icPill);
         i.setTag("ic");
         t.addView(i, new LinearLayout.LayoutParams(icPill, icPill));
         TextView l = new TextView(ctx);
         l.setText(label);
-        l.setTextSize(14);
+        size(l, 15, true);
         l.setTextColor(Color.WHITE);
         l.setTag("lb");
         l.setPadding(dp(10), 0, 0, 0);
-        l.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        l.setTypeface(semi());
         t.addView(l);
         return t;
     }
@@ -804,7 +824,8 @@ public class ControlCenter {
         if (label.length() > 0) {
             TextView l = new TextView(ctx);
             l.setText(label);
-            l.setTextSize(12);
+            size(l, 12, true);
+            l.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
             l.setTextColor(Color.WHITE);
             l.setTag("lb");
             l.setGravity(Gravity.CENTER);
