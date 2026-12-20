@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.RadialGradient;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -32,6 +33,10 @@ public class Glass extends Drawable {
     private final Paint shadeP = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rimP = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint glowP = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint bevelP = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint bulgeP = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float glowDepth = 4f;
+    private static final int RINGS = 6;
     private final RectF r = new RectF();
     private final RectF er = new RectF();
     private final ArgbEvaluator ev = new ArgbEvaluator();
@@ -48,6 +53,7 @@ public class Glass extends Drawable {
         sheenA = tgtSheen = sheen;
         rimP.setStyle(Paint.Style.STROKE);
         glowP.setStyle(Paint.Style.STROKE);
+        bevelP.setStyle(Paint.Style.STROKE);
     }
 
     /** يغيّر اللون واللمعة، مع انتقال ناعم إن طُلب */
@@ -86,19 +92,33 @@ public class Glass extends Drawable {
         float m = Math.min(w, h);
         edgeW = Math.max(1f, Math.min(2f, m / 100f));
         rimP.setStrokeWidth(edgeW);
-        glowP.setStrokeWidth(edgeW * 1.8f);
+        bevelP.setStrokeWidth(edgeW * 2.2f);
+        glowDepth = Math.max(3f, Math.min(9f, m * 0.05f));     // عمق انتشار ضوء الحافة نحو الداخل (≈ 5٪ من أصغر بُعد)
 
+        // لمعة سطحية خفيفة (جزء من الإحساس بالانحناء صار في bulge)
         sheenP.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                new int[]{0x22FFFFFF, 0x08FFFFFF, 0x00FFFFFF}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-        // تظليل داخلي: شفاف حتى 62٪ ثم يصل إلى ≈7٪ أسود في الأسفل فقط
+                new int[]{0x1CFFFFFF, 0x06FFFFFF, 0x00FFFFFF}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+        // انتفاخ: ضوء واسع جداً وناعم قرب الزاوية العلوية اليسرى يوحي بانحناء السطح (حد أقصى 10٪)
+        bulgeP.setShader(new RadialGradient(b.left + w * 0.30f, b.top + h * 0.22f, Math.max(w, h) * 0.95f,
+                new int[]{0x1AFFFFFF, 0x0CFFFFFF, 0x03FFFFFF, 0x00FFFFFF}, new float[]{0f, 0.35f, 0.7f, 1f},
+                Shader.TileMode.CLAMP));
+        // تظليل داخلي بمنحنى متدرّج (يبدأ عند 50٪ ويصل ≈7٪ كحد أقصى في الأسفل)
         shadeP.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                new int[]{0x00000000, 0x00000000, 0x12000000}, new float[]{0f, 0.62f, 1f}, Shader.TileMode.CLAMP));
-        // إضاءة اتجاهية حول الحافة: 0 = يمين، والزيادة مع عقارب الساعة (225° = أعلى اليسار، 45° = أسفل اليمين)
-        Shader sweep = new SweepGradient(b.exactCenterX(), b.exactCenterY(),
-                new int[]{0x22FFFFFF, 0x4CFFFFFF, 0x18FFFFFF, 0x2CFFFFFF, 0xB0FFFFFF, 0x6AFFFFFF, 0x2AFFFFFF, 0x22FFFFFF},
-                new float[]{0f, 0.125f, 0.25f, 0.5f, 0.625f, 0.75f, 0.875f, 1f});
-        rimP.setShader(sweep);
-        glowP.setShader(sweep);
+                new int[]{0x00000000, 0x00000000, 0x07000000, 0x12000000}, new float[]{0f, 0.5f, 0.78f, 1f},
+                Shader.TileMode.CLAMP));
+        // حافة اتجاهية رفيعة: 0 = يمين، والزيادة مع عقارب الساعة (225° = أعلى اليسار، 45° = أسفل اليمين)
+        float cx = b.exactCenterX(), cy = b.exactCenterY();
+        rimP.setShader(new SweepGradient(cx, cy,
+                new int[]{0x30FFFFFF, 0x58FFFFFF, 0x28FFFFFF, 0x38FFFFFF, 0xB0FFFFFF, 0x6AFFFFFF, 0x38FFFFFF, 0x30FFFFFF},
+                new float[]{0f, 0.125f, 0.25f, 0.5f, 0.625f, 0.75f, 0.875f, 1f}));
+        // ضوء الحافة نحو الداخل: نفس الاتجاه لكن بذروة أخفض كي لا يتضاعف الإبراز عند الزاوية
+        glowP.setShader(new SweepGradient(cx, cy,
+                new int[]{0x30FFFFFF, 0x50FFFFFF, 0x28FFFFFF, 0x38FFFFFF, 0x70FFFFFF, 0x50FFFFFF, 0x38FFFFFF, 0x30FFFFFF},
+                new float[]{0f, 0.125f, 0.25f, 0.5f, 0.625f, 0.75f, 0.875f, 1f}));
+        // حافة داكنة مقابلة (أسفل/يمين) بحد أقصى 8٪: تكمل إحساس سماكة الحافة المضاءة
+        bevelP.setShader(new SweepGradient(cx, cy,
+                new int[]{0x06000000, 0x14000000, 0x10000000, 0x04000000, 0x00000000, 0x00000000, 0x06000000},
+                new float[]{0f, 0.125f, 0.25f, 0.375f, 0.5f, 0.9f, 1f}));
     }
 
     /** التعبئة المعروضة: الشفافة البيضاء تتأثر بلون الخلفية وبمعامل التباين؛ الألوان المصمتة (نشطة) كما هي */
@@ -128,25 +148,43 @@ public class Glass extends Drawable {
             c.drawRoundRect(r, rad, rad, fillP);
         }
         float s = Math.min(1f, sheenA);
+        float dp = GlassTheme.depth;
         if (s > 0.01f) {
             int a = Math.round(255 * s);
             sheenP.setAlpha(a);
             c.drawRoundRect(r, rad, rad, sheenP);
-            shadeP.setAlpha(a);
+            bulgeP.setAlpha(Math.round(255 * s * dp));
+            c.drawRoundRect(r, rad, rad, bulgeP);
+            shadeP.setAlpha(Math.round(255 * s * Math.min(1f, dp)));
             c.drawRoundRect(r, rad, rad, shadeP);
         }
         float k = 0.45f + 0.55f * s;
-        // حلقة إضاءة داخلية ناعمة (إحساس سماكة الزجاج)
-        float in2 = edgeW + edgeW * 0.9f;
-        er.set(r);
-        er.inset(in2, in2);
-        glowP.setAlpha(Math.round(255 * 0.30f * k));
-        float r2 = Math.max(0f, rad - in2);
-        c.drawRoundRect(er, r2, r2, glowP);
-        // الحافة الاتجاهية الرفيعة
+        // انتشار ضوء الحافة نحو الداخل: حلقات متراكبة تشترك في الحدّ الخارجي وتتناقص شفافيتها نحو الداخل،
+        // فيتكوّن تدرّج ناعم (فرق كل درجة ≈ 1–2٪) لا إطارات متمايزة
+        float per = 255f * 0.40f * dp * k / RINGS;
+        glowP.setAlpha(Math.round(per));
+        for (int i = 1; i <= RINGS; i++) {
+            float wi = glowDepth * i / RINGS;
+            float inset = edgeW + wi / 2f;
+            glowP.setStrokeWidth(wi);
+            er.set(r);
+            er.inset(inset, inset);
+            float ri = Math.max(0f, rad - inset);
+            c.drawRoundRect(er, ri, ri, glowP);
+        }
+        // الحافة الداكنة المقابلة (ناعمة، ≤ 8٪)
+        if (s > 0.01f) {
+            float bi = edgeW * 0.6f + edgeW * 1.1f;
+            er.set(r);
+            er.inset(bi, bi);
+            bevelP.setAlpha(Math.round(255 * Math.min(1f, dp) * s));
+            float rb = Math.max(0f, rad - bi);
+            c.drawRoundRect(er, rb, rb, bevelP);
+        }
+        // الحافة الاتجاهية الرفيعة (الأساس أعلى قليلاً؛ يخفّ على الخلفيات الفاتحة عبر معامل العمق)
         er.set(r);
         er.inset(edgeW / 2f, edgeW / 2f);
-        rimP.setAlpha(Math.round(255 * k));
+        rimP.setAlpha(Math.round(255 * k * (0.7f + 0.3f * dp)));
         float r1 = Math.max(0f, rad - edgeW / 2f);
         c.drawRoundRect(er, r1, r1, rimP);
     }

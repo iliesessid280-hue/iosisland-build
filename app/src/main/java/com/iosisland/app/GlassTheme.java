@@ -20,6 +20,7 @@ final class GlassTheme {
     static volatile float fillScale = 1f;
     static volatile int accent = 0xFFFFFFFF;
     static volatile float tint = 0f;
+    static volatile float depth = 1f;        // معامل عمق الزجاج: 0.8 داكن، 1.0 متوسط، 0.5 فاتح (متصل)
     static volatile boolean ready = false;
     static volatile String info = "";
 
@@ -63,16 +64,19 @@ final class GlassTheme {
         // لون الزجاج المتأثر بالخلفية: تشبّع مرفوع قليلاً ونسبة مزج صغيرة
         float[] hsv = new float[3];
         Color.RGBToHSV(Math.round(ar * 255), Math.round(ag * 255), Math.round(ab * 255), hsv);
-        float sat = Math.min(1f, hsv[1] * 1.35f);
+        float sat = Math.min(0.85f, hsv[1] * 1.5f);
         hsv[1] = sat;
         hsv[2] = Math.max(0.78f, Math.min(1f, hsv[2] * 1.15f));
         accent = Color.HSVToColor(hsv);
-        tint = 0.24f * Math.min(1f, hsv[1] / 0.35f);
+        tint = 0.36f * Math.min(1f, hsv[1] / 0.35f);     // لا يتجاوز 36٪: يبقى الأبيض هو الغالب
 
         fillScale = fs;
         dim = Math.round(d);
+        // العمق يتبع التعتيم الفعلي بلا قفزات: 0x58 → 0.8، 0x70 → 1.0، 0x90 → 0.5
+        depth = dim <= 0x70 ? 0.8f + 0.2f * (dim - 0x58) / (float) (0x70 - 0x58)
+                : 1f - 0.5f * Math.min(1f, (dim - 0x70) / (float) (0x90 - 0x70));
         info = "L=" + Math.round(lAvg * 100) / 100f + " dim=0x" + Integer.toHexString(dim)
-                + " fill=" + Math.round(fs * 100) / 100f + " tint=" + Math.round(tint * 100) / 100f;
+                + " fill=" + Math.round(fs * 100) / 100f + " tint=" + Math.round(tint * 100) / 100f + " depth=" + Math.round(depth * 100) / 100f;
         ready = true;
     }
 
