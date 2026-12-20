@@ -106,6 +106,7 @@ public class ControlCenter {
     private boolean attached;
     private boolean animStates;
     private int tileR, cardR, panelW;
+    private int icCircle, icTile, icMini, icPill;   // أحجام الأيقونات كنسب ثابتة من حجم الحاوية
     private final GlassFx fx;
     private boolean blurOn;
     private int strikes;                // مرات رُصد فيها بطء أثناء التمويه (للتعطيل التلقائي)
@@ -388,6 +389,10 @@ public class ControlCenter {
         final int topGap = Math.max(dp(6), Math.round(0.15f * screenH) - Util.statusBarHeight(ctx) - dp(10) - dp(44));
         final int W2 = 2 * U + G;
         tileR = Math.round(0.34f * U);
+        icCircle = Math.round(circD * 0.50f);
+        icTile = Math.round(U * 0.46f);
+        icMini = Math.round(miniD * 0.60f);
+        icPill = Math.round(U * 0.44f);
         cardR = Math.round(tileR * 1.3f);
         panelW = screenW - 2 * M;
         travel = dp(220);
@@ -496,13 +501,13 @@ public class ControlCenter {
         mtop.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout art = new FrameLayout(ctx);
         art.setBackground(new Glass(dp(10), 0x33FFFFFF, 1f));
-        art.addView(new Icons(ctx, Icons.MUSIC, 0x99FFFFFF), new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        art.addView(ic(Icons.MUSIC, 0x99FFFFFF, dp(20)), new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
         mtop.addView(art, new LinearLayout.LayoutParams(dp(40), dp(40)));
         View ms = new View(ctx);
         mtop.addView(ms, new LinearLayout.LayoutParams(0, 1, 1f));
         FrameLayout cast = new FrameLayout(ctx);
         cast.setBackground(new Glass(-1f, 0x33FFFFFF, 1f));
-        cast.addView(new Icons(ctx, Icons.MIRROR, Color.WHITE), new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+        cast.addView(ic(Icons.MIRROR, Color.WHITE, icMini), new FrameLayout.LayoutParams(icMini, icMini, Gravity.CENTER));
         mtop.addView(cast, new LinearLayout.LayoutParams(miniD, miniD));
         media.addView(mtop, new LinearLayout.LayoutParams(-1, dp(40)));
         on(cast, new Runnable() { public void run() { openSettings(Settings.ACTION_CAST_SETTINGS); } });
@@ -647,9 +652,9 @@ public class ControlCenter {
     private FrameLayout square(int icon) {
         FrameLayout f = new FrameLayout(ctx);
         f.setBackground(new Glass(tileR, BARE, 1f));
-        Icons i = new Icons(ctx, icon, Color.WHITE);
+        Icons i = ic(icon, Color.WHITE, icTile);
         i.setTag("ic");
-        f.addView(i, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
+        f.addView(i, new FrameLayout.LayoutParams(icTile, icTile, Gravity.CENTER));
         return f;
     }
 
@@ -659,9 +664,16 @@ public class ControlCenter {
         if (ic instanceof Icons) ((Icons) ic).setColor(on ? 0xFF1C1C1E : Color.WHITE);
     }
 
+    /** أيقونة بسمك خط متناسب مع حجمها: نسبة ثابتة، وحد أدنى مادي كي لا تبدو الصغيرة رفيعة جداً */
+    private Icons ic(int type, int color, int sizePx) {
+        Icons i = new Icons(ctx, type, color);
+        i.setStroke(Math.max(2.1f, dp(1.7f) * 24f / sizePx));
+        return i;
+    }
+
     private FrameLayout iconButton(int icon, int size) {
         FrameLayout f = new FrameLayout(ctx);
-        f.addView(new Icons(ctx, icon, Color.WHITE),
+        f.addView(ic(icon, Color.WHITE, dp(size)),
                 new FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER));
         return f;
     }
@@ -671,9 +683,9 @@ public class ControlCenter {
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setPadding(dp(14), 0, dp(10), 0);
         t.setBackground(new Glass(tileR, BARE, 1f));
-        Icons i = new Icons(ctx, icon, Color.WHITE);
+        Icons i = ic(icon, Color.WHITE, icPill);
         i.setTag("ic");
-        t.addView(i, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        t.addView(i, new LinearLayout.LayoutParams(icPill, icPill));
         TextView l = new TextView(ctx);
         l.setText(label);
         l.setTextSize(14);
@@ -752,25 +764,25 @@ public class ControlCenter {
     private FrameLayout circle(int icon) {
         FrameLayout f = new FrameLayout(ctx);
         f.setBackground(new Glass(-1f, OFF, 1f));
-        Icons i = new Icons(ctx, icon, Color.WHITE);
+        Icons i = ic(icon, Color.WHITE, icCircle);
         i.setTag("ic");
-        f.addView(i, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
+        f.addView(i, new FrameLayout.LayoutParams(icCircle, icCircle, Gravity.CENTER));
         return f;
     }
 
     private FrameLayout miniCircle(int icon) {
         FrameLayout f = new FrameLayout(ctx);
         f.setBackground(new Glass(-1f, OFF, 1f));
-        Icons i = new Icons(ctx, icon, Color.WHITE);
+        Icons i = ic(icon, Color.WHITE, icMini);
         i.setTag("ic");
-        f.addView(i, new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
+        f.addView(i, new FrameLayout.LayoutParams(icMini, icMini, Gravity.CENTER));
         return f;
     }
 
     private FrameLayout headCircle(int icon) {
         FrameLayout f = new FrameLayout(ctx);
         f.setBackground(new Glass(-1f, 0x33FFFFFF, 1f));
-        f.addView(new Icons(ctx, icon, Color.WHITE), new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+        f.addView(ic(icon, Color.WHITE, dp(16)), new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
         return f;
     }
 
@@ -786,9 +798,9 @@ public class ControlCenter {
         t.setOrientation(LinearLayout.VERTICAL);
         t.setGravity(Gravity.CENTER);
         t.setBackground(new Glass(tileR, BARE, 1f));
-        Icons i = new Icons(ctx, icon, Color.WHITE);
+        Icons i = ic(icon, Color.WHITE, icTile);
         i.setTag("ic");
-        t.addView(i, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        t.addView(i, new LinearLayout.LayoutParams(icTile, icTile));
         if (label.length() > 0) {
             TextView l = new TextView(ctx);
             l.setText(label);

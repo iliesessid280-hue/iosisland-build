@@ -32,6 +32,7 @@ public class Icons extends View {
     private int type;
     private int color = 0xFFFFFFFF;
     private float level = 1f;
+    private float strokeW = 2f;        // سمك الخط على شبكة 24 (الافتراضي كما كان؛ مركز التحكم يضبطه حسب حجم الأيقونة)
     private final Paint st = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fl = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF r = new RectF();
@@ -46,6 +47,12 @@ public class Icons extends View {
         st.setStrokeCap(Paint.Cap.ROUND);
         st.setStrokeJoin(Paint.Join.ROUND);
         fl.setStyle(Paint.Style.FILL);
+    }
+
+    public void setStroke(float w) {
+        if (w == strokeW) return;
+        strokeW = w;
+        invalidate();
     }
 
     public void setColor(int c) {
@@ -82,6 +89,7 @@ public class Icons extends View {
         c.translate((getWidth() - 24 * s) / 2f, (getHeight() - 24 * s) / 2f);
         c.scale(s, s);
         st.setColor(color);
+        st.setStrokeWidth(strokeW);
         fl.setColor(color);
         switch (type) {
             case WIFI:
