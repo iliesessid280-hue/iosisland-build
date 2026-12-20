@@ -48,6 +48,9 @@ public class VerticalSlider extends View {
     private final Path clip = new Path();
     private final float glowH;
     private float radius;
+    private int iconColor;
+    private int iconSz;
+    private float lastEngage = -1f, lastStretch = Float.NaN;
 
     public VerticalSlider(Context c, int iconType) {
         super(c);
@@ -72,6 +75,8 @@ public class VerticalSlider extends View {
         clip.reset();
         clip.addRoundRect(rf, radius, radius, Path.Direction.CW);
         glowP.setShader(new LinearGradient(0, 0, 0, glowH, 0x70FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+        iconSz = Util.dp(getContext(), 30);
+        icon.layout(0, 0, iconSz, iconSz);            // مرة واحدة بدل كل إطار
     }
 
     @Override
@@ -101,9 +106,9 @@ public class VerticalSlider extends View {
             c.restore();
         }
         c.restore();
-        int sz = Util.dp(getContext(), 30);
-        icon.setColor(shown > 0.12f ? 0xFF48484A : 0xFF9A9AA0);
-        icon.layout(0, 0, sz, sz);
+        int sz = iconSz;
+        int ic = shown > 0.12f ? 0xFF48484A : 0xFF9A9AA0;
+        if (ic != iconColor) { iconColor = ic; icon.setColor(ic); }   // لا نستدعي setColor إلا عند تغيّر اللون فعلاً
         c.save();
         c.translate((w - sz) / 2f, (h - sz) / 2f);
         icon.draw(c);
@@ -129,12 +134,12 @@ public class VerticalSlider extends View {
                 boolean limit = over != 0f || clamped == 0f || clamped == 1f;
                 if (limit && !atLimit) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 atLimit = limit;
-                value = clamped;
                 float a = Math.abs(over);
-                stretch = Math.signum(over) * MAX_STRETCH * (1f - 1f / (1f + a * 3f));
-                applyLook();
-                invalidate();
-                send(false);
+                float ns = Math.signum(over) * MAX_STRETCH * (1f - 1f / (1f + a * 3f));
+                boolean valueChanged = clamped != value;
+                value = clamped;
+                if (ns != stretch) { stretch = ns; applyLook(); }
+                if (valueChanged) { invalidate(); send(false); }
                 return true;
             }
             case MotionEvent.ACTION_UP:
@@ -176,6 +181,9 @@ public class VerticalSlider extends View {
 
     /** التكبير عند اللمس + التمدد المطاطي، بتحويلات فقط (بلا إعادة تخطيط) */
     private void applyLook() {
+        if (engage == lastEngage && stretch == lastStretch) return;   // لا شيء تغيّر: لا نلمس الـView
+        lastEngage = engage;
+        lastStretch = stretch;
         float press = 1f + PRESS_SCALE * engage;
         setPivotX(getWidth() / 2f);
         setPivotY(stretch >= 0 ? getHeight() : 0f);   // يتمدد نحو جهة الدفع

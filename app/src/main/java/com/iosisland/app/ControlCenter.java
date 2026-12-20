@@ -64,6 +64,37 @@ public class ControlCenter {
     private boolean open;
     private boolean torchOn;
     private boolean askedWrite;
+    // كتابة السطوع/الصوت في النظام تتم على خيط خلفي مع دمج التحديثات (آخر قيمة فقط) كي لا تعطّل الخيط الرئيسي
+    private final android.os.HandlerThread sysThread = new android.os.HandlerThread("cc-sys");
+    private Handler sysH;
+    private final java.util.concurrent.atomic.AtomicInteger pendBright = new java.util.concurrent.atomic.AtomicInteger(-1);
+    private final java.util.concurrent.atomic.AtomicInteger pendVol = new java.util.concurrent.atomic.AtomicInteger(-1);
+    private volatile boolean modeSet;
+    private int writeOk = -1;                // -1 غير معروف، 0 لا، 1 نعم (يُحسب مرة لكل فتح)
+    private final Runnable brightTask = new Runnable() {
+        public void run() {
+            int b = pendBright.getAndSet(-1);
+            if (b < 0) return;
+            try {
+                if (!modeSet) {
+                    Settings.System.putInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE,
+                            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                    modeSet = true;
+                }
+                Settings.System.putInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, b);
+            } catch (Throwable t) { }
+        }
+    };
+    private final Runnable volTask = new Runnable() {
+        public void run() {
+            int v = pendVol.getAndSet(-1);
+            if (v < 0) return;
+            try {
+                AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0);
+            } catch (Throwable t) { }
+        }
+    };
     private FrameLayout bAir, bCell, bWifi, bBt, bTorch;
     private LinearLayout tRot, tDnd;
     private int circD = 116, miniD = 56, miniGap = 12;
@@ -84,6 +115,8 @@ public class ControlCenter {
         ctx = c;
         wm = w;
         fx = new GlassFx(Util.dp(c, 3));
+        sysThread.start();
+        sysH = new Handler(sysThread.getLooper());
         prewarm();
     }
 
@@ -104,6 +137,8 @@ public class ControlCenter {
         if (open) return;
         open = true;
         askedWrite = false;
+        writeOk = -1;
+        modeSet = false;
         if (anim != null) { anim.cancel(); anim = null; }
         removeRoot();
         fx.forget();
@@ -551,7 +586,9 @@ public class ControlCenter {
                 int step = Math.round(v * max);
                 if (step == last) return;
                 last = step;
-                am.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0);
+                pendVol.set(step);
+                sysH.removeCallbacks(volTask);
+                sysH.post(volTask);
             }
         });
         LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(U, SH);
@@ -913,16 +950,17 @@ public class ControlCenter {
     }
 
     private void setBrightness(int v) {
-        if (!Settings.System.canWrite(ctx)) {
+        if (writeOk < 0) writeOk = Settings.System.canWrite(ctx) ? 1 : 0;   // استدعاء Binder واحد لكل فتح
+        if (writeOk == 0) {
             if (!askedWrite) {
                 askedWrite = true;
                 openWriteSettings();
             }
             return;
         }
-        Settings.System.putInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE,
-                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
-        Settings.System.putInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, Math.max(1, v));
+        pendBright.set(Math.max(1, v));
+        sysH.removeCallbacks(brightTask);
+        sysH.post(brightTask);
     }
 
     private void openWriteSettings() {
