@@ -24,6 +24,7 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.Choreographer;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.animation.OvershootInterpolator;
@@ -59,6 +60,9 @@ public class LockScreen {
     private boolean lastCall;
     private boolean callKnown;
     private boolean frameArmed;
+    private boolean dismissing, removed;
+    private ValueAnimator dismissAnim;
+    private long dismissT0;
     private BroadcastReceiver wakeRx;
     private final Runnable flushTrace = new Runnable() {
         public void run() { saveTrace(); }
@@ -193,6 +197,9 @@ public class LockScreen {
         pinHash = Util.prefs(ctx).getString("pinHash", "");
         pinLen = Util.prefs(ctx).getInt("pinLen", 0);
         t0 = SystemClock.elapsedRealtime();
+        dismissing = false;
+        removed = false;
+        dismissAnim = null;
         try {
             PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
             synchronized (TRACE) {
@@ -234,10 +241,11 @@ public class LockScreen {
 
     /** قُفل النظام الأصلي فُتح (بصمة أو غيرها): نفتح شاشتنا معه بدون سحب أو رمز */
     public void unlockFromSystem() {
-        if (!showing || root == null) return;
+        trace("unlockFromSystem showing=" + showing + " dismissing=" + dismissing);
+        if (!showing || root == null || dismissing) return;     // لا نكرّر الإغلاق ولا نُخفي طبقة الرمز أثناء تلاشٍ جارٍ
         try { content.animate().translationY(-root.getHeight()).alpha(0f).setDuration(250).start(); } catch (Throwable t) { }
         try { pinLayer.setVisibility(View.GONE); } catch (Throwable t) { }
-        dismiss();
+        dismiss("system");
     }
 
     public void hideNow() {
@@ -245,15 +253,71 @@ public class LockScreen {
         removeView();
     }
 
-    private void dismiss() {
-        root.animate().alpha(0f).scaleX(1.08f).scaleY(1.08f).setDuration(260)
-                .withEndAction(new Runnable() {
-                    public void run() { removeView(); }
-                }).start();
+    /**
+     * إغلاق القفل: حركة واحدة (شفافية + تكبير 1.08 خلال 260ms، كما كانت) ثم إزالة النافذة عند اكتمالها فقط.
+     * أي نداء ثانٍ أثناء الإغلاق يُتجاهل ويُسجَّل مصدره. المصادقة نفسها لم تتغير: هذا يُستدعى بعد نجاحها.
+     */
+    private void dismiss(final String src) {
+        if (!showing || root == null) return;
+        if (dismissing) {
+            trace("dismiss IGNORED src=" + src + " dt=" + (SystemClock.elapsedRealtime() - dismissT0) + "ms");
+            return;
+        }
+        dismissing = true;
+        dismissT0 = SystemClock.elapsedRealtime();
+        trace("dismiss START src=" + src);
+        watchFrames("dismiss");
+        final View r = root;
+        final ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(260);
+        va.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            public void onAnimationUpdate(ValueAnimator a) {
+                float p = (Float) a.getAnimatedValue();
+                r.setAlpha(1f - p);
+                r.setScaleX(1f + 0.08f * p);
+                r.setScaleY(1f + 0.08f * p);
+            }
+        });
+        va.addListener(new android.animation.AnimatorListenerAdapter() {
+            private boolean canceled;
+            public void onAnimationCancel(android.animation.Animator a) {
+                canceled = true;
+                trace("dismiss anim CANCELED");
+            }
+            public void onAnimationEnd(android.animation.Animator a) {
+                if (canceled) return;
+                trace("dismiss anim END took=" + (SystemClock.elapsedRealtime() - dismissT0) + "ms");
+                removeView();
+            }
+        });
+        dismissAnim = va;
+        va.start();
+    }
+
+    /** يسجّل أي فجوة أكبر من 50ms بين الإطارات خلال 700ms من بدء الإغلاق (حجب خيط الواجهة) */
+    private void watchFrames(final String tag) {
+        try {
+            final long end = SystemClock.uptimeMillis() + 700;
+            final long posted = SystemClock.elapsedRealtime();
+            Choreographer.getInstance().postFrameCallback(new Choreographer.FrameCallback() {
+                long last;
+                public void doFrame(long ns) {
+                    long now = ns / 1000000L;
+                    if (last == 0) trace(tag + " firstFrame after=" + (SystemClock.elapsedRealtime() - posted) + "ms");
+                    else if (now - last > 50) trace(tag + " stall=" + (now - last) + "ms");
+                    last = now;
+                    if (SystemClock.uptimeMillis() < end) Choreographer.getInstance().postFrameCallback(this);
+                }
+            });
+        } catch (Throwable t) { }
     }
 
     private void removeView() {
+        if (removed) return;
+        removed = true;
         showing = false;
+        if (dismissAnim != null) { try { dismissAnim.cancel(); } catch (Throwable t) { } dismissAnim = null; }
         try { bgAnim.cancel(); } catch (Exception e) { }
         try { hintAnim.cancel(); } catch (Exception e) { }
         h.removeCallbacksAndMessages(null);
@@ -287,8 +351,6 @@ public class LockScreen {
 
     private void build() {
         root = new FrameLayout(ctx) {
-            @Override
-            public boolean hasOverlappingRendering() { return false; }     // بلا طبقة رسومية بحجم الشاشة عند حركة الإغلاق
             @Override
             protected void onAttachedToWindow() { super.onAttachedToWindow(); trace("attached"); }
             @Override
@@ -340,10 +402,7 @@ public class LockScreen {
             }
         } catch (Throwable t) { }
 
-        content = new FrameLayout(ctx) {
-            @Override
-            public boolean hasOverlappingRendering() { return false; }
-        };
+        content = new FrameLayout(ctx);
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout top = new LinearLayout(ctx);
@@ -568,7 +627,7 @@ public class LockScreen {
         updateDots();
         if (entered.length() == pinLen) {
             if (Util.hash(entered.toString()).equals(pinHash)) {
-                dismiss();
+                dismiss("pin");
             } else {
                 ObjectAnimator.ofFloat(dotsRow, "translationX", 0, -dp(16), dp(16), -dp(12), dp(12), -dp(6), dp(6), 0)
                         .setDuration(450).start();
@@ -596,7 +655,7 @@ public class LockScreen {
             pinLayer.animate().alpha(1f).setDuration(300).start();
         } else {
             content.animate().translationY(-root.getHeight()).alpha(0f).setDuration(250).start();
-            dismiss();
+            dismiss("swipe");
         }
     }
 
