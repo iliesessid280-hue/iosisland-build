@@ -69,6 +69,7 @@ public class IslandService extends AccessibilityService {
         public void onPosted(final Note n, final boolean silent) {
             h.post(new Runnable() {
                 public void run() {
+                    LockScreen.diag("noteListener.onPosted run silent=" + silent + " notifOpen=" + (notices != null && notices.isOpen()));
                     if (lock != null) lock.addNotice(n.title + (n.text.length() > 0 ? ": " + n.text : ""));
                     if (notices != null) notices.refresh();
                     if (!silent && !(notices != null && notices.isOpen())) showPeek(n);
@@ -94,6 +95,11 @@ public class IslandService extends AccessibilityService {
                 try { ShizukuBridge.apply(IslandService.this); } catch (Throwable t) { }
                 if (Util.prefs(IslandService.this).getBoolean("lock", false)) lock.show();
             } else if (Intent.ACTION_USER_PRESENT.equals(i.getAction())) {
+                // قياس فقط: توقيت USER_PRESENT وحالة قفل النظام
+                LockScreen.diag("USER_PRESENT " + LockScreen.kg(IslandService.this)
+                        + " lockShowing=" + (lock != null && lock.isShowing())
+                        + " fp=" + Util.prefs(IslandService.this).getBoolean("fp", false));
+                LockScreen.kgWatch(IslandService.this, "userPresent");
                 // المستخدم فتح قفل النظام الأصلي (بصمة مثلاً): نفتح شاشتنا معه تلقائياً
                 if (lock != null && lock.isShowing() && Util.prefs(IslandService.this).getBoolean("fp", false)) {
                     android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
@@ -435,6 +441,7 @@ public class IslandService extends AccessibilityService {
     }
 
     private void showPeek(final Note n) {
+        LockScreen.diag("showPeek");   // قياس فقط
         if (island == null) return;
         if (!restShown()) setIslandVisible(true);
         if (n.icon != null) peekIcon.setImageDrawable(n.icon);
@@ -464,6 +471,7 @@ public class IslandService extends AccessibilityService {
     private void animateIsland(final int toW, final int toH, final float toR,
                                final float toAlpha, boolean smoothSpring) {
         // لا نسمح بحركتين متعارضتين: نلغي القديمة ونكمل من الحجم الحالي
+        LockScreen.diag("animateIsland toW=" + toW + " toH=" + toH + " expanded=" + expanded);   // قياس فقط
         if (islandAnim != null) islandAnim.cancel();
         final int fw = islandLp.width;
         final int fh = islandLp.height;
@@ -491,6 +499,7 @@ public class IslandService extends AccessibilityService {
         });
         a.addListener(new android.animation.AnimatorListenerAdapter() {
             public void onAnimationEnd(android.animation.Animator an) {
+                LockScreen.diag("animateIsland END");   // قياس فقط
                 if (!expanded && !restShown()) setIslandVisible(false);
             }
         });

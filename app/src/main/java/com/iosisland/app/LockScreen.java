@@ -72,10 +72,53 @@ public class LockScreen {
         try {
             synchronized (TRACE) {
                 TRACE.add("+" + (SystemClock.elapsedRealtime() - t0) + "ms " + ev);
-                while (TRACE.size() > 60) TRACE.remove(0);
+                while (TRACE.size() > 220) TRACE.remove(0);
             }
             h.removeCallbacks(flushTrace);
             h.postDelayed(flushTrace, 1500);        // كتابة مجمّعة واحدة (apply غير متزامنة) بدل كتابة لكل حدث
+        } catch (Throwable t) { }
+    }
+
+    // ---- قياس فقط (0.13.10): لا يغيّر أي سلوك ----
+    private static volatile LockScreen cur;
+    private static volatile long quietAt;
+    private static final Handler KGH = new Handler(Looper.getMainLooper());
+    private static int kgToken;
+    private static String lastKg = "";
+
+    /** يسجّل حدثاً من خارج الصنف (Notes/IslandService) فقط أثناء ظهور القفل وبعد إزالته بـ3 ثوانٍ */
+    public static void diag(String ev) {
+        try {
+            LockScreen c = cur;
+            if (c == null) return;
+            if (c.showing || SystemClock.elapsedRealtime() < quietAt) c.trace(ev);
+        } catch (Throwable t) { }
+    }
+
+    /** حالة قفل النظام كنص (للقياس فقط) */
+    public static String kg(Context c) {
+        try {
+            android.app.KeyguardManager km = (android.app.KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
+            return km == null ? "kg=?" : "kg=" + (km.isKeyguardLocked() ? "LOCKED" : "open");
+        } catch (Throwable t) { return "kg=?"; }
+    }
+
+    /** يراقب isKeyguardLocked كل 40ms لمدة 1.5 ثانية ويسجّل التغيّرات فقط */
+    public static void kgWatch(final Context c, final String why) {
+        try {
+            final int token = ++kgToken;
+            final long end = SystemClock.elapsedRealtime() + 1500;
+            diag("kgWatch start (" + why + ") " + kg(c));
+            lastKg = kg(c);
+            KGH.post(new Runnable() {
+                public void run() {
+                    if (token != kgToken) return;
+                    String k = kg(c);
+                    if (!k.equals(lastKg)) { lastKg = k; diag("kgChange " + k); }
+                    if (SystemClock.elapsedRealtime() < end) KGH.postDelayed(this, 40);
+                    else diag("kgWatch end " + k);
+                }
+            });
         } catch (Throwable t) { }
     }
 
@@ -197,6 +240,7 @@ public class LockScreen {
         pinHash = Util.prefs(ctx).getString("pinHash", "");
         pinLen = Util.prefs(ctx).getInt("pinLen", 0);
         t0 = SystemClock.elapsedRealtime();
+        cur = this;
         dismissing = false;
         removed = false;
         dismissAnim = null;
@@ -208,7 +252,7 @@ public class LockScreen {
             }
         } catch (Throwable t) { }
         build();
-        trace("built");
+        trace("built " + kg(ctx));
 
         WindowManager.LayoutParams l = new WindowManager.LayoutParams(-1, -1,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -223,8 +267,8 @@ public class LockScreen {
         try {
             wakeRx = new BroadcastReceiver() {
                 public void onReceive(Context c, Intent i) {
-                    trace(String.valueOf(i.getAction()).replace("android.intent.action.", ""));
-                    if (Intent.ACTION_SCREEN_ON.equals(i.getAction())) armFrameLog("wake");
+                    trace(String.valueOf(i.getAction()).replace("android.intent.action.", "") + " " + kg(ctx));
+                    if (Intent.ACTION_SCREEN_ON.equals(i.getAction())) { armFrameLog("wake"); kgWatch(ctx, "screenOn"); }
                 }
             };
             IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
@@ -265,14 +309,20 @@ public class LockScreen {
         }
         dismissing = true;
         dismissT0 = SystemClock.elapsedRealtime();
-        trace("dismiss START src=" + src);
+        trace("dismiss START src=" + src + " " + kg(ctx));
+        kgWatch(ctx, "dismiss");
         watchFrames("dismiss");
         final View r = root;
         final ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
         va.setDuration(260);
         va.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        final long[] st = {0, 0, 0};   // عدد التحديثات، آخر وقت، أكبر فجوة (قياس فقط)
         va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             public void onAnimationUpdate(ValueAnimator a) {
+                long nw = SystemClock.elapsedRealtime();
+                st[0]++;
+                if (st[1] != 0 && nw - st[1] > st[2]) st[2] = nw - st[1];
+                st[1] = nw;
                 float p = (Float) a.getAnimatedValue();
                 r.setAlpha(1f - p);
                 r.setScaleX(1f + 0.08f * p);
@@ -287,7 +337,7 @@ public class LockScreen {
             }
             public void onAnimationEnd(android.animation.Animator a) {
                 if (canceled) return;
-                trace("dismiss anim END took=" + (SystemClock.elapsedRealtime() - dismissT0) + "ms");
+                trace("dismiss anim END took=" + (SystemClock.elapsedRealtime() - dismissT0) + "ms updates=" + st[0] + " maxGap=" + st[2] + "ms " + kg(ctx));
                 removeView();
             }
         });
@@ -295,17 +345,17 @@ public class LockScreen {
         va.start();
     }
 
-    /** يسجّل أي فجوة أكبر من 50ms بين الإطارات خلال 700ms من بدء الإغلاق (حجب خيط الواجهة) */
+    /** يسجّل أي فجوة أكبر من 50ms بين الإطارات (>30ms) خلال 1500ms من بدء الإغلاق (حجب خيط الواجهة) */
     private void watchFrames(final String tag) {
         try {
-            final long end = SystemClock.uptimeMillis() + 700;
+            final long end = SystemClock.uptimeMillis() + 1500;
             final long posted = SystemClock.elapsedRealtime();
             Choreographer.getInstance().postFrameCallback(new Choreographer.FrameCallback() {
                 long last;
                 public void doFrame(long ns) {
                     long now = ns / 1000000L;
                     if (last == 0) trace(tag + " firstFrame after=" + (SystemClock.elapsedRealtime() - posted) + "ms");
-                    else if (now - last > 50) trace(tag + " stall=" + (now - last) + "ms");
+                    else if (now - last > 30) trace(tag + " stall=" + (now - last) + "ms");
                     last = now;
                     if (SystemClock.uptimeMillis() < end) Choreographer.getInstance().postFrameCallback(this);
                 }
@@ -324,8 +374,10 @@ public class LockScreen {
         try { if (wakeRx != null) ctx.unregisterReceiver(wakeRx); } catch (Throwable t) { }
         wakeRx = null;
         try { wm.removeView(root); } catch (Exception e) { }
-        synchronized (TRACE) { TRACE.add("+" + (SystemClock.elapsedRealtime() - t0) + "ms removed"); }
+        quietAt = SystemClock.elapsedRealtime() + 3000;
+        synchronized (TRACE) { TRACE.add("+" + (SystemClock.elapsedRealtime() - t0) + "ms removed " + kg(ctx)); }
         saveTrace();
+        h.postDelayed(flushTrace, 3200);   // يحفظ أحداث ما بعد الإزالة (قياس فقط)
     }
 
     // حماية: لا نغطي شاشة المكالمات

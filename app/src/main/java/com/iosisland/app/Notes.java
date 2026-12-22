@@ -29,6 +29,7 @@ public class Notes {
     public static void setListener(NoteCallbacks l) { listener = l; }
 
     public static synchronized void post(Note n, boolean silent) {
+        LockScreen.diag("Notes.post silent=" + silent);   // قياس فقط
         for (int i = 0; i < list.size(); i++) {
             if (list.get(i).key.equals(n.key)) {
                 n.expanded = list.get(i).expanded;
@@ -42,6 +43,7 @@ public class Notes {
     }
 
     public static synchronized void remove(String key) {
+        LockScreen.diag("Notes.remove");   // قياس فقط
         for (int i = 0; i < list.size(); i++) {
             if (list.get(i).key.equals(key)) {
                 Note n = list.remove(i);
